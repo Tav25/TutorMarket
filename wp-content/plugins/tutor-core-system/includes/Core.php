@@ -13,7 +13,8 @@ final class Core {
             if (wp_get_environment_type() === 'local' && !get_option('permalink_structure')) {
                 update_option('permalink_structure', '/%postname%/');
             }
-            flush_rewrite_rules(false);
+            self::repairLocalRewriteRules();
+            flush_rewrite_rules(true);
         } catch (\Throwable $e) {
             wp_die(esc_html('TutorMarket: установка не завершена. Проверьте конфигурацию БД.'), '', ['back_link'=>true]);
         }
@@ -29,6 +30,7 @@ final class Core {
             });
             return;
         }
+        add_action('wp_loaded', [self::class, 'repairLocalRewriteRules']);
         add_action('init', [Profiles::class,'register']);
         Auth::hooks();
         Profiles::hooks();
@@ -42,6 +44,21 @@ final class Core {
             $mailer->SMTPAuth=false;
             $mailer->SMTPAutoTLS=false;
         });
+    }
+
+    // A soft flush only updates the database; Apache also needs .htaccess.
+    // Run after a plugin update, including on an existing local installation.
+    public static function repairLocalRewriteRules(): void {
+        if (wp_get_environment_type() !== 'local' || !get_option('permalink_structure')) return;
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/misc.php';
+        $path = get_home_path() . '.htaccess';
+        $rules = is_readable($path) ? file_get_contents($path) : '';
+        if (is_string($rules) && strpos($rules, '# BEGIN WordPress') !== false
+            && strpos($rules, 'RewriteEngine On') !== false
+            && strpos($rules, 'index.php [L]') !== false) return;
+        // WordPress preserves directives outside its own managed block.
+        flush_rewrite_rules(true);
     }
 
     public static function pages(): void {
