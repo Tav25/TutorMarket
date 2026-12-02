@@ -101,6 +101,7 @@ class Database {static function now(){return '2026-12-02 12:00:00';}static funct
 }
 namespace {
 require __DIR__.'/../includes/Auth.php';
+require __DIR__.'/../includes/DemoData.php';
 require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 function check($condition,$name){if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
@@ -138,5 +139,10 @@ check(count($GLOBALS['wpdb']->lessons)===1&&count($GLOBALS['wpdb']->ledger)===1,
 foreach([20,10,0]as $actor){$GLOBALS['actor']=$actor;$before=$GLOBALS['wpdb']->reads;$_GET=[];$html=\TutorMarket\AdminPanel::document();check(str_contains($html,'Нет доступа')&&!str_contains($html,'user99@test.local')&&$GLOBALS['wpdb']->reads===$before,'non-admin page has no private data: '.$actor);}
 foreach(['overview','profiles','users','lessons','finance','disputes']as $tab){$GLOBALS['actor']=98;$_GET=['tab'=>$tab,'status'=>'all'];$html=\TutorMarket\AdminPanel::document();check(str_contains($html,'<!doctype html>')&&str_contains($html,'aria-current="page"')&&str_contains($html,'КАБИНЕТ АДМИНИСТРАТОРА'),'manager page renders: '.$tab);check(!str_contains($html,'Технические настройки WordPress'),'manager never sees technical settings');if($tab==='users')check(!str_contains($html,'Назначить администратором маркетплейса'),'manager cannot see staff grant controls');}
 $GLOBALS['actor']=99;$_GET=['tab'=>'users'];$html=\TutorMarket\AdminPanel::document();check(str_contains($html,'Назначить администратором маркетплейса')&&str_contains($html,'Технические настройки WordPress'),'owner has staff management and technical link');
+
+$GLOBALS['actor']=98;$_GET=['tab'=>'demo'];$html=\TutorMarket\AdminPanel::document();check(!str_contains($html,'Создать демоданные')&&!str_contains($html,'>Демоданные</a>'),'manager cannot see or open demo import');
+$GLOBALS['actor']=99;$_GET=['tab'=>'demo'];$html=\TutorMarket\AdminPanel::document();check(str_contains($html,'Создать демоданные')&&str_contains($html,'tcs_demo_data'),'owner can open demo import from own cabinet');
+
+if(getenv('TCS_PREVIEW_DIR')) file_put_contents(getenv('TCS_PREVIEW_DIR').'/demo-empty.html',$html);
 
 }

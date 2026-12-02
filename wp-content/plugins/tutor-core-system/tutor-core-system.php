@@ -2,14 +2,14 @@
 /**
  * Plugin Name: Tutor Core System
  * Description: Functional core of TutorMarket.
- * Version: 0.8.0
+ * Version: 0.9.0
  * Requires at least: 6.6
  * Requires PHP: 8.3
  * Text Domain: tutor-core-system
  */
 namespace TutorMarket;
 defined('ABSPATH') || exit;
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const FILE = __FILE__;
 require_once __DIR__ . '/includes/Database.php';
 require_once __DIR__ . '/includes/Auth.php';
@@ -21,7 +21,9 @@ require_once __DIR__ . '/includes/Schedule.php';
 require_once __DIR__ . '/includes/Disputes.php';
 require_once __DIR__ . '/includes/AdminPanel.php';
 require_once __DIR__ . '/includes/TutorDashboard.php';
+require_once __DIR__ . '/includes/DemoData.php';
 require_once __DIR__ . '/includes/Core.php';
+add_action('plugins_loaded', [DemoData::class, 'hooks']);
 register_activation_hook(__FILE__, [Core::class, 'activate']);
 register_deactivation_hook(__FILE__, [Core::class, 'deactivate']);
 add_action('plugins_loaded', [Core::class, 'boot']);

@@ -270,9 +270,10 @@ final class AdminPanel {
     public static function document(): string {
         if (!self::allowed()) return '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Нет доступа</title><h1>Нет доступа</h1><p>Этот кабинет доступен только администраторам маркетплейса.</p><a href="'.esc_url(home_url('/dashboard/')).'">В личный кабинет</a></html>';
         $tabs=['overview'=>'Обзор','profiles'=>'Модерация анкет','users'=>'Пользователи','lessons'=>'Занятия','finance'=>'Финансы','disputes'=>'Споры'];
+        if (current_user_can('manage_options') && class_exists(DemoData::class)) $tabs['demo']='Демоданные';
         $tab=self::queryValue('tab');
         if (!isset($tabs[$tab])) $tab='overview';
-        $content=match($tab) {'profiles'=>self::profiles(),'users'=>self::users(),'lessons'=>self::lessons(),'finance'=>self::finance(),'disputes'=>self::disputes(),default=>self::overview()};
+        $content=match($tab) {'profiles'=>self::profiles(),'users'=>self::users(),'lessons'=>self::lessons(),'finance'=>self::finance(),'disputes'=>self::disputes(),'demo'=>DemoData::page(),default=>self::overview()};
         $out='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.esc_html($tabs[$tab]).' — TutorMarket</title><style>'.self::styles().'</style></head><body><div class="tm-shell"><aside class="tm-sidebar"><a class="tm-brand" href="'.esc_url(home_url('/market-admin/')).'">TutorMarket<span>УПРАВЛЕНИЕ</span></a><nav aria-label="Разделы управления">';
         foreach ($tabs as $key=>$label) $out.='<a '.($key===$tab?'aria-current="page"':'').' href="'.esc_url(add_query_arg('tab',$key,home_url('/market-admin/'))).'">'.esc_html($label).'</a>';
         $out.='</nav><div class="tm-sidebar-bottom"><a href="'.esc_url(home_url('/tutors/')).'">Открыть каталог ↗</a>';

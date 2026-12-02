@@ -1,0 +1,233 @@
+<?php
+namespace TutorMarket;
+defined('ABSPATH') || exit;
+
+/** Explicit owner-only fixture import. Never runs automatically on ordinary requests. */
+final class DemoData {
+    public const OPTION='tcs_demo_dataset_v1';
+    public const TAG='tm-demo-v1';
+    public static function hooks(): void {
+        add_action('wp_ajax_tcs_demo_data',[self::class,'handle']);
+    }
+    public static function handle(): void {
+        if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !current_user_can('manage_options') || !check_ajax_referer('tcs_demo_data','nonce',false)) wp_send_json_error(['message'=>'Доступно только владельцу сайта. Обновите страницу.'],403);
+        try {
+            $action=Auth::value('operation');
+            if ($action==='create') $result=self::create();
+            elseif ($action==='remove' && Auth::value('confirmation')==='DELETE DEMO') $result=self::remove();
+            else throw new \RuntimeException('Неизвестное действие или не введено DELETE DEMO.');
+        } catch (\Throwable $e) {wp_send_json_error(['message'=>$e instanceof \RuntimeException?$e->getMessage():'Операция не выполнена. Данные не изменены.'],422);}
+        wp_send_json_success($result);
+    }
+    private static function date(int $timestamp): string {return gmdate('Y-m-d H:i:s',$timestamp);}
+    public static function plan(string $now): array {
+        $clock=new \DateTimeImmutable($now,new \DateTimeZone('UTC'));
+        $day=$clock->setTime(7,0)->getTimestamp(); // 10:00 Minsk.
+        $first=['Александр','Мария','Илья','Анна','Максим','Софья','Даниил','Полина','Артём','Виктория'];
+        $last=['Ковалёв','Мельников','Савицкий','Романов','Зайцев'];
+        $female=['Ковалёва','Мельникова','Савицкая','Романова','Зайцева'];
+        $students=[];
+        for($i=0;$i<50;$i++) $students[]=['name'=>$first[$i%10].' '.($i%2?$female[intdiv($i,10)]:$last[intdiv($i,10)]),'login'=>sprintf('tm_demo_student_%02d',$i+1)];
+        $specs=[
+            ['Елена Соколова','Математика','БГПУ, математический факультет',12,45,'Готовлю к ЦЭ и ЦТ, помогаю разобраться в алгебре и геометрии. На занятиях чередуем объяснение, практику и разбор ошибок.'],
+            ['Андрей Левицкий','Английский язык','МГЛУ, преподаватель английского языка',8,50,'Разговорная практика и уверенная грамматика. Подбираю темы под интересы ученика, работаю со школьной программой и взрослыми.'],
+            ['Наталья Морозова','Русский язык','БГУ, филологический факультет',15,40,'Готовлю к экзаменам, учу писать сочинения и понимать правила. Объясняю материал на понятных примерах.'],
+            ['Павел Козлов','Физика','БГУ, физический факультет',9,55,'Помогаю увидеть физический смысл формул. Решаем задачи от простых к сложным и обсуждаем реальные эксперименты.'],
+            ['Ольга Бельская','Белорусский язык','БрГУ, филологический факультет',11,35,'Систематизируем правописание, работаем с текстами и устной речью. Помогаю подготовиться к школьным проверочным и экзаменам.'],
+            ['Сергей Новик','Информатика','БГУИР, информатика и вычислительная техника',7,60,'Основы программирования, алгоритмы и школьная информатика. Практические задания на Python и разбор собственных проектов.'],
+            ['Татьяна Волкова','Биология','БГУ, биологический факультет',10,42,'Разбираем биологию через схемы, связи и задачи. Подготовка к ЦТ и восполнение школьных пробелов без зубрёжки.'],
+            ['Дмитрий Орлов','Химия','БГУ, химический факультет',6,48,'Учу решать расчётные задачи и понимать реакции. На каждом занятии закрепляем новый материал короткой практикой.'],
+            ['Ирина Климович','История','ГрГУ, исторический факультет',14,38,'История Беларуси и всемирная история: причины событий, хронология и работа с источниками. Подготовка к экзаменам.'],
+            ['Михаил Гриневич','Математика','БГУ, механико-математический факультет',5,52,'Математика для 7–11 классов. Индивидуальный темп, логические задачи и подготовка к поступлению.'],
+            ['Алина Карпова','Английский язык','МГЛУ, иностранные языки',4,46,'Английский для подростков и начинающих взрослых. Много говорим, читаем и закрепляем новые слова в контексте.'],
+            ['Виктор Руденко','Физика','ГГУ, физика и информационные технологии',18,65,'Подготовка к ЦЭ, ЦТ и олимпиадным задачам. Строим понятную систему знаний и учимся проверять решение.'],
+        ];
+        $tutors=[];
+        foreach($specs as $i=>[$name,$subject,$education,$experience,$rate,$description]) $tutors[]=['name'=>$name,'subject'=>$subject,'education'=>$education,'experience'=>$experience,'rate'=>$rate.'.00','description'=>$description,"login"=>sprintf('tm_demo_tutor_%02d',$i+1)];
+        $bookings=[];$busy=[];
+        $add=static function(int $student,int $tutor,int $offset,string $kind) use (&$bookings,&$busy,$day,$tutors,$clock): void {
+            $start=$day+$offset*86400;
+            while(isset($busy['t'.$tutor][$start]) || isset($busy['s'.$student][$start])) { $start+=3600;if((int)gmdate('G',$start)>=17) $start=strtotime(gmdate('Y-m-d',$start).' 07:00:00 UTC')+86400; }
+            $busy['t'.$tutor][$start]=true;$busy['s'.$student][$start]=true;
+            $index=count($bookings);$end=$start+3600;
+            $status=match($kind){'completed','resolved_complete'=>'completed','cancelled','resolved_refund'=>'cancelled','disputed'=>'disputed',default=>'scheduled'};
+            $payment=match($status){'completed'=>'released','cancelled'=>'refunded',default=>'held'};
+            $resolved=str_starts_with($kind,'resolved_');
+            $bookings[]=['student'=>$student,'tutor'=>$tutor,'kind'=>$kind,'start_at'=>self::date($start),'end_at'=>self::date($end),'price'=>$tutors[$tutor]['rate'],
+                'created_at'=>self::date(min($start-2*86400,$clock->getTimestamp()-3600-($index%24)*3600)),
+                'updated_at'=>self::date($resolved?$end+2*86400:($status==='completed'?$end+7200:($status==='cancelled'?$start-43200:($kind==='disputed'?$end+3600:($kind==='waiting'?$end+7200:min($start-2*86400,$clock->getTimestamp()-3600-($index%24)*3600)))))),
+                'booking_status'=>$status,'payment_status'=>$payment,
+                'tutor_confirmed_at'=>$status==='completed'&&!$resolved?self::date($end+3600):null,
+                'student_confirmed_at'=>(($status==='completed'&&!$resolved)||$kind==='waiting')?self::date($end+7200):null,
+                'tutor_rating'=>$status==='completed'&&$index%7!==0?3+($index%3):null,
+                'student_rating'=>$status==='completed'&&$index%5!==0?4+($index%2):null,
+                'cancel_reason'=>match($kind){'cancelled'=>'Ученик перенёс планы. Полный возврат до начала занятия.','disputed'=>'Спор: ученик сообщает, что занятие не состоялось.','resolved_refund'=>"Спор: преподаватель не смог подключиться.\nРешение администратора: проверено, выполнен полный возврат.",'resolved_complete'=>"Спор: технический обрыв в конце встречи.\nРешение администратора: занятие проведено, обе стороны согласовали начисление.",default=>null},'resolved'=>$resolved];
+        };
+        for($s=0;$s<50;$s++) {
+            for($k=0;$k<3+$s%6;$k++) $add($s,$s%12,-90+$k*9+intdiv($s,12),'completed');
+            if($s%2===0) $add($s,($s+3)%12,-12+intdiv($s,12),'cancelled');
+            $add($s,$s%12,2+intdiv($s,12),'future');
+            if($s%5===0) $add($s,($s+1)%12,14,'future');
+        }
+        for($i=0;$i<4;$i++) $add($i,$i%12,-5,'disputed');
+        for($i=4;$i<8;$i++) $add($i,$i%12,-8,$i%2?'resolved_refund':'resolved_complete');
+        for($i=8;$i<10;$i++) $add($i,$i%12,-2,'waiting');
+        $slots=[];
+        for($t=0;$t<12;$t++) for($d=1;$d<=21;$d+=2) {
+            $start=$day+$d*86400+7*3600;
+            while(isset($busy['t'.$t][$start])) $start+=3600;
+            $slots[]=['tutor'=>$t,'start_at'=>self::date($start),'end_at'=>self::date($start+3600)];
+        }
+        return ['now'=>$now,'registered_at'=>self::date($day-120*86400),'students'=>$students,'tutors'=>$tutors,'bookings'=>$bookings,'slots'=>$slots];
+    }
+    private static function lock(): string {
+        global $wpdb;
+        $lock='tcs_demo_'.md5($wpdb->prefix);
+        if((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,1)',$lock))!==1) throw new \RuntimeException('Демоданные сейчас обрабатываются. Повторите позже.');
+        return $lock;
+    }
+    private static function preflight(): void {
+        global $wpdb;
+        if(is_multisite()) throw new \RuntimeException('Генератор рассчитан на обычную локальную установку WordPress, не Multisite.');
+        foreach(array_merge([$wpdb->users,$wpdb->usermeta,$wpdb->posts,$wpdb->postmeta,$wpdb->terms,$wpdb->term_taxonomy,$wpdb->term_relationships,$wpdb->options],array_map([Database::class,'table'],Database::TABLES)) as $table) {
+            $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s',$table));
+            if(strtoupper((string)$engine)!=='INNODB') throw new \RuntimeException('Для безопасного импорта все таблицы должны использовать InnoDB.');
+        }
+    }
+    private static function insert(string $table,array $values): int {
+        global $wpdb;
+        if($wpdb->insert($table,$values)===false) throw new \RuntimeException('Не удалось записать демоданные. Импорт отменён.');
+        return (int)$wpdb->insert_id;
+    }
+    public static function create(): array {
+        if(!current_user_can('manage_options')) throw new \RuntimeException('Только владелец сайта может создать демоданные.');
+        $lock=self::lock();$users=[];$posts=[];$terms=[];$userObjects=[];
+        if(function_exists('set_time_limit')) @set_time_limit(180);
+        try {
+            wp_cache_delete(self::OPTION,'options');wp_cache_delete('alloptions','options');wp_cache_delete('notoptions','options');
+            $existing=get_option(self::OPTION);
+            if(is_array($existing)) return ['message'=>'Демонабор уже создан. Повторных пользователей и операций не добавлено.','summary'=>$existing['summary']];
+            self::preflight();$plan=self::plan(Database::now());
+            foreach(array_merge($plan['students'],$plan['tutors']) as $row) if(username_exists($row['login']) || email_exists($row['login'].'@example.invalid')) throw new \RuntimeException('Есть совпадение с существующим демологином. Ничего не изменено.');
+            $password=wp_generate_password(6,false);$actor=get_current_user_id();
+            $manifest=Database::transaction(static function() use ($plan,$password,$actor,&$users,&$posts,&$terms,&$userObjects) {
+                global $wpdb;
+                $ids=['students'=>[],'tutors'=>[]];$manifest=['users'=>[],'profiles'=>[],'bookings'=>[],'slots'=>[],'journal'=>[],'created_at'=>$plan['now']];
+                foreach(['students'=>'tcs_student','tutors'=>'tcs_tutor'] as $group=>$role) foreach($plan[$group] as $row) {
+                    $id=wp_insert_user(['user_login'=>$row['login'],'user_email'=>$row['login'].'@example.invalid','user_pass'=>$password,'display_name'=>$row['name'],'role'=>$role,'user_registered'=>$plan['registered_at'],'description'=>'Вымышленный участник учебного демонабора TutorMarket.']);
+                    if(is_wp_error($id)) throw new \RuntimeException('Не удалось создать демопользователя. Импорт отменён.');
+                    $users[]=$id;$userObjects[]=get_userdata($id);$ids[$group][]=$id;$manifest['users'][]=$id;
+                    update_user_meta($id,'_tcs_demo_batch',self::TAG);
+                    if(get_user_meta($id,'_tcs_demo_batch',true)!==self::TAG) throw new \RuntimeException('Не удалось отметить демопользователя.');
+                    self::insert(Database::table('wallets'),['user_id'=>$id,'balance_byn'=>'0.00','created_at'=>$plan['registered_at'],'updated_at'=>$plan['registered_at']]);
+                }
+                foreach($plan['tutors'] as $i=>$row) {
+                    $term=term_exists($row['subject'],'tutor_subject');
+                    if(!$term) $term=wp_insert_term($row['subject'],'tutor_subject');
+                    if(is_wp_error($term)) throw new \RuntimeException('Не удалось подготовить предметы.');
+                    $terms[]=(int)$term['term_id'];
+                    $id=wp_insert_post(['post_type'=>'tutor_profile','post_status'=>'publish','post_author'=>$ids['tutors'][$i],'post_title'=>$row['name'],'post_content'=>$row['description']."\n\nДемонстрационная анкета: данные вымышлены.",'post_date_gmt'=>$plan['registered_at'],'post_date'=>get_date_from_gmt($plan['registered_at'])],true);
+                    if(is_wp_error($id)) throw new \RuntimeException('Не удалось создать анкету.');
+                    $posts[]=$id;$manifest['profiles'][]=$id;
+                    foreach(['_tcs_rate'=>$row['rate'],'_tcs_education'=>$row['education'],'_tcs_experience'=>(string)$row['experience'],'_tcs_demo_batch'=>self::TAG] as $key=>$value) {update_post_meta($id,$key,$value);if((string)get_post_meta($id,$key,true)!==$value) throw new \RuntimeException('Не удалось заполнить анкету.');}
+                    if(is_wp_error(wp_set_object_terms($id,[(int)$term['term_id']],'tutor_subject'))) throw new \RuntimeException('Не удалось назначить предмет.');
+                }
+                $events=[];
+                foreach($ids['students'] as $id) foreach([0,1] as $n) $events[]=['user'=>$id,'delta'=>60000,'type'=>'topup','booking'=>0,'at'=>self::date(strtotime($plan['registered_at'].' UTC')+(2+$n*65)*86400),'key'=>'demo:'.self::TAG.':'.$id.':'.$n];
+                foreach($plan['bookings'] as $i=>$row) {
+                    $student=$ids['students'][$row['student']];$tutor=$ids['tutors'][$row['tutor']];
+                    $request=self::TAG.':'.$i;
+                    $b=self::insert(Database::table('bookings'),['student_id'=>$student,'tutor_id'=>$tutor,'start_at'=>$row['start_at'],'end_at'=>$row['end_at'],'duration_minutes'=>60,'hourly_rate_byn'=>$row['price'],'total_price_byn'=>$row['price'],'booking_status'=>$row['booking_status'],'payment_status'=>$row['payment_status'],'tutor_confirmed_at'=>$row['tutor_confirmed_at'],'student_confirmed_at'=>$row['student_confirmed_at'],'tutor_rating'=>$row['tutor_rating'],'student_rating'=>$row['student_rating'],'cancel_reason'=>$row['cancel_reason'],'request_id'=>$request,'request_hash'=>hash('sha256','demo|'.$request),'created_at'=>$row['created_at'],'updated_at'=>$row['updated_at'],'resolved_by'=>$row['resolved']?$actor:null,'resolved_at'=>$row['resolved']?$row['updated_at']:null]);
+                    $manifest['bookings'][]=$b;
+                    $manifest['slots'][]=self::insert(Database::table('slots'),['tutor_id'=>$tutor,'start_at'=>$row['start_at'],'end_at'=>$row['end_at'],'status'=>$row['booking_status']==='cancelled'?'free':'booked','booking_id'=>$row['booking_status']==='cancelled'?null:$b,'created_at'=>$row['created_at']]);
+                    $price=Wallet::cents($row['price']);
+                    $events[]=['user'=>$student,'delta'=>-$price,'type'=>'hold','booking'=>$b,'at'=>$row['created_at'],'key'=>'hold:'.$b];
+                    if($row['payment_status']!=='held') {$refund=$row['payment_status']==='refunded';$type=$refund?'refund':'release';$events[]=['user'=>$refund?$student:$tutor,'delta'=>$price,'type'=>$type,'booking'=>$b,'at'=>$row['updated_at'],'key'=>$type.':'.$b];}
+                }
+                foreach($plan['slots'] as $row) $manifest['slots'][]=self::insert(Database::table('slots'),['tutor_id'=>$ids['tutors'][$row['tutor']],'start_at'=>$row['start_at'],'end_at'=>$row['end_at'],'status'=>'free','created_at'=>$plan['now']]);
+                usort($events,static fn($a,$b)=>strcmp($a['at'],$b['at'])?:strcmp($a['key'],$b['key']));$balances=array_fill_keys($users,0);
+                foreach($events as $event) {
+                    $id=$event['user'];$balances[$id]+=$event['delta'];
+                    if($balances[$id]<0) throw new \RuntimeException('Ошибка финансовой последовательности. Импорт отменён.');
+                    $amount=Wallet::money(abs($event['delta']));
+                    $manifest['journal'][]=self::insert(Database::table('wallet_transactions'),['operation_key'=>$event['key'],'entry_type'=>$event['type'],'user_id'=>$id,'booking_id'=>$event['booking']?:null,'delta_byn'=>Wallet::money($event['delta']),'balance_after_byn'=>Wallet::money($balances[$id]),'actor_id'=>$event['type']==='topup'||$event['type']==='hold'?$id:$actor,'request_hash'=>hash('sha256',$event['type'].'|'.$event['booking'].'|'.$amount),'reason'=>'Учебный демонабор: '.['topup'=>'пополнение','hold'=>'резервирование за занятие','refund'=>'возврат','release'=>'начисление за занятие'][$event['type']],'created_at'=>$event['at']]);
+                }
+                foreach($balances as $id=>$balance) if($wpdb->update(Database::table('wallets'),['balance_byn'=>Wallet::money($balance),'updated_at'=>$plan['now']],['user_id'=>$id])===false) throw new \RuntimeException('Не удалось сохранить демобаланс.');
+                $counts=array_count_values(array_column($plan['bookings'],'booking_status'));
+                $held=array_sum(array_map(static fn($r)=>$r['payment_status']==='held'?Wallet::cents($r['price']):0,$plan['bookings']));
+                if(array_sum($balances)+$held!==50*120000) throw new \RuntimeException('Финансовая сверка не сошлась.');
+                $manifest['summary']=['students'=>50,'tutors'=>12,'bookings'=>count($plan['bookings']),'completed'=>$counts['completed']??0,'cancelled'=>$counts['cancelled']??0,'scheduled'=>$counts['scheduled']??0,'disputed'=>$counts['disputed']??0,'free_slots'=>count($plan['slots']),'journal'=>count($events),'topups_byn'=>'60000.00','held_byn'=>Wallet::money($held),'balances_byn'=>Wallet::money(array_sum($balances))];
+                update_option(self::OPTION,$manifest,false);
+                if(get_option(self::OPTION)!==$manifest) throw new \RuntimeException('Не удалось сохранить отметку импорта.');
+                return $manifest;
+            });
+            return ['message'=>'Демонабор создан. Общий пароль демопользователей: '.$password.'. Сохраните его: повторно он не показывается.','summary'=>$manifest['summary']];
+        } finally {
+            foreach($userObjects as $user) if($user) clean_user_cache($user);foreach($posts as $id) clean_post_cache($id);
+            foreach($terms as $id) clean_term_cache($id,'tutor_subject');
+            wp_cache_delete(self::OPTION,'options');wp_cache_delete('alloptions','options');wp_cache_delete('notoptions','options');
+            global $wpdb;$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+        }
+    }
+    private static function countRows(string $sql): int {
+        global $wpdb;$result=$wpdb->get_var($sql);
+        if($result===null || $wpdb->last_error) throw new \RuntimeException('Не удалось проверить сохранность данных. Удаление отменено.');
+        return (int)$result;
+    }
+    public static function remove(): array {
+        if(!current_user_can('manage_options')) throw new \RuntimeException('Только владелец может удалить демонабор.');
+        $lock=self::lock();$users=[];$profiles=[];$locks=[];
+        try {
+            self::preflight();wp_cache_delete(self::OPTION,'options');wp_cache_delete('alloptions','options');wp_cache_delete('notoptions','options');$batch=get_option(self::OPTION);
+            if(!is_array($batch)) return ['message'=>'Демонабора нет.'];
+            global $wpdb;
+            $users=array_map('intval',$batch['users']);$profiles=array_map('intval',$batch['profiles']);
+            $uid=implode(',',$users);$pid=implode(',',$profiles);
+            foreach($users as $id) { $user=get_userdata($id);if(!$user||get_user_meta($id,'_tcs_demo_batch',true)!==self::TAG||user_can($user,'manage_options')||user_can($user,'tcs_manage')) throw new \RuntimeException('Состав демопользователей изменился. Автоматическое удаление остановлено.'); }
+            foreach($profiles as $id) if(get_post_meta($id,'_tcs_demo_batch',true)!==self::TAG) throw new \RuntimeException('Принадлежность анкеты демонабору не подтверждена. Удаление остановлено.');
+            foreach($users as $id) if(get_user_meta($id,'session_tokens',true)) throw new \RuntimeException('Выйдите из всех демоаккаунтов перед удалением набора.');
+            foreach($users as $id) foreach(['tcs_profile_'.md5($wpdb->prefix.'|'.$id),'tcs_schedule_'.md5($wpdb->prefix.'|tutor:'.$id),'tcs_schedule_'.md5($wpdb->prefix.'|student:'.$id)] as $key) {
+                if((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,1)',$key))!==1) throw new \RuntimeException('Демопользователь сейчас выполняет действие. Повторите позже.');
+                $locks[]=$key;
+            }
+            Database::transaction(static function() use ($wpdb,$batch,$uid,$pid) {
+                Database::query('SELECT user_id FROM '.Database::table('wallets')." WHERE user_id IN ($uid) FOR UPDATE");
+            // Fail closed after any activity beyond the imported set. Never cascade into live users.
+            foreach(['bookings'=>"student_id IN ($uid) OR tutor_id IN ($uid)",'slots'=>"tutor_id IN ($uid)",'wallet_transactions'=>"user_id IN ($uid) OR booking_id IN (".implode(',',array_map('intval',$batch['bookings'])).")"] as $suffix=>$where) {
+                $allowed=implode(',',array_map('intval',$batch[$suffix==='wallet_transactions'?'journal':$suffix]));
+                if(self::countRows('SELECT COUNT(*) FROM '.Database::table($suffix)." WHERE ($where) AND id NOT IN ($allowed)")) throw new \RuntimeException('У демопользователей появилась новая активность. Автоматическое удаление остановлено, чтобы её сохранить.');
+            }
+            if(self::countRows("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_author IN ($uid) AND ID NOT IN ($pid)") || self::countRows("SELECT COUNT(*) FROM {$wpdb->comments} WHERE user_id IN ($uid)") || self::countRows('SELECT COUNT(*) FROM '.Database::table('packages')." WHERE student_id IN ($uid) OR tutor_id IN ($uid)")) throw new \RuntimeException('Есть новые материалы, комментарии или пакеты. Автоматическое удаление остановлено.');
+
+                foreach(['wallet_transactions'=>'journal','slots'=>'slots','bookings'=>'bookings'] as $table=>$key) Database::query('DELETE FROM '.Database::table($table).' WHERE id IN ('.implode(',',array_map('intval',$batch[$key])).')');
+                Database::query('DELETE FROM '.Database::table('wallets')." WHERE user_id IN ($uid)");
+                // No WordPress cascade hooks: delete only exact manifest IDs, keeping unrelated records.
+                Database::query("DELETE FROM {$wpdb->term_relationships} WHERE object_id IN ($pid)");
+                Database::query("DELETE FROM {$wpdb->postmeta} WHERE post_id IN ($pid)");
+                Database::query("DELETE FROM {$wpdb->posts} WHERE ID IN ($pid)");
+                Database::query("DELETE FROM {$wpdb->usermeta} WHERE user_id IN ($uid)");
+                Database::query("DELETE FROM {$wpdb->users} WHERE ID IN ($uid)");
+                delete_option(self::OPTION);
+                if(get_option(self::OPTION)!==false) throw new \RuntimeException('Не удалось завершить удаление.');
+            });
+            $termIds=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false,'fields'=>'ids']);
+            if(!is_wp_error($termIds)) wp_update_term_count_now($termIds,'tutor_subject');
+            return ['message'=>'Импортированный демонабор удалён. Существовавшие до него пользователи и данные сохранены.'];
+        } finally {
+            foreach($users as $id) clean_user_cache($id);foreach($profiles as $id) clean_post_cache($id);
+            wp_cache_delete(self::OPTION,'options');wp_cache_delete('alloptions','options');wp_cache_delete('notoptions','options');
+            global $wpdb;foreach($locks as $key) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$key));$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+        }
+    }
+    public static function page(): string {
+        if(!current_user_can('manage_options')) return '<p>Нет доступа.</p>';
+        $batch=get_option(self::OPTION);$exists=is_array($batch);
+        $out='<style>.tcs-demo-form label{display:grid;gap:8px;max-width:360px}.tcs-demo-form input{width:100%;min-width:0}.tcs-demo-form button{max-width:100%;white-space:normal;margin-top:12px}.tcs-demo-form [role=status]{overflow-wrap:anywhere}</style><section class="tm-card"><h2>История активного сайта</h2><p>50 вымышленных учеников и 12 опубликованных анкет репетиторов без фотографий. Занятия в прошлом и будущем, отмены, оценки, споры и согласованный журнал демоденег. Реальные письма не отправляются, адреса — example.invalid.</p><p>Даты отсчитываются от момента создания. Существующие аккаунты не меняются. Импорт выполняется только по этой кнопке.</p>';
+        if($exists) { $out.='<h3>Демонабор создан</h3><p>Сводка на момент импорта; текущие занятия и балансы доступны в разделах кабинета.</p><dl>';foreach($batch['summary'] as $key=>$value) $out.='<dt>'.esc_html(['students'=>'Ученики','tutors'=>'Репетиторы','bookings'=>'Всего занятий','completed'=>'Проведено','cancelled'=>'Отменено / возвраты','scheduled'=>'Запланировано / ждёт подтверждения','disputed'=>'Открытые споры','free_slots'=>'Свободные часы','journal'=>'Операции','topups_byn'=>'Пополнения, BYN','held_byn'=>'В резерве, BYN','balances_byn'=>'Баланс участников, BYN'][$key]??$key).'</dt><dd>'.esc_html((string)$value).'</dd>';$out.='</dl><p>Логины: tm_demo_student_01 … tm_demo_student_50; tm_demo_tutor_01 … tm_demo_tutor_12. Это обычные участники без прав администратора. Общий пароль был показан при создании; при необходимости пароль отдельного пользователя можно сменить в WordPress.</p>'; }
+        $out.='<form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="create">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<button>'.($exists?'Проверить: не создавать дубликаты':'Создать демоданные').'</button><p role="status" aria-live="polite" style="white-space:pre-wrap"></p></form></section>';
+        if($exists) $out.='<section class="tm-card"><h2>Удаление демонабора</h2><p>Удалятся только записи этого импорта. Если появилась новая активность или аккаунту выданы права администратора, автоматическое удаление будет остановлено.</p><form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="remove">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<label>Введите DELETE DEMO <input name="confirmation" required pattern="DELETE DEMO" autocomplete="off"></label><button class="tm-secondary">Удалить демонабор</button><p role="status" aria-live="polite"></p></form></section>';
+        return $out.<<<'HTML'
+<script>document.querySelectorAll('.tcs-demo-form').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]');if(button.disabled)return;button.disabled=true;status.textContent='Обрабатываем демонабор…';try{const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new FormData(form),headers:{Accept:'application/json'}});const data=await r.json();status.textContent=data.data.message;if(data.success){const link=document.createElement('a');link.href=location.href;link.textContent=' Обновить сводку';status.append(link);}}catch{status.textContent='Ответ не получен. Обновите страницу и проверьте сводку: повторный запуск не создаёт дубликаты.';}finally{button.disabled=false;}}));</script>
+HTML;
+    }
+}
