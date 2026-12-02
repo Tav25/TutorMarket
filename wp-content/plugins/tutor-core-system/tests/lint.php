@@ -2,7 +2,13 @@
 // CLI only. Avoid passing shell glob patterns through Windows PowerShell.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 $root=dirname(__DIR__);
-$files=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+$theme=dirname($root,2).'/themes/tutor-market-theme';
+$roots=[$root];
+if (is_dir($theme)) $roots[]=$theme;
+$files=new AppendIterator();
+foreach ($roots as $dir) {
+    $files->append(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)));
+}
 $failed=0;
 $count=0;
 foreach ($files as $file) {

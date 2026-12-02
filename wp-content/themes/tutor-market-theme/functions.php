@@ -26,7 +26,7 @@ function tm_design_is_tutor_workspace(): bool {
         && !current_user_can('manage_options') && !current_user_can('tcs_manage')
         && class_exists('\\TutorMarket\\Auth')
         && shortcode_exists('tcs_dashboard')
-        && \\TutorMarket\\Auth::role(get_current_user_id(),'tutor');
+        && \TutorMarket\Auth::role(get_current_user_id(),'tutor');
 }
 
 function tm_design_cabinet_url(): string {
