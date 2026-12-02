@@ -19,7 +19,19 @@ final class Profiles {
         if (!$role) return;
         $type=get_post_type_object('tutor_profile');
         if (!$type) return;
-        foreach ((array)$type->cap as $cap) if (is_string($cap) && str_starts_with($cap,'tcs_')) $role->add_cap($cap);
+        $changed=false;
+        foreach ((array)$type->cap as $cap) {
+            // Generated names start with edit_, publish_, delete_, or read_.
+            if (is_string($cap) && str_contains($cap,'tcs_') && !$role->has_cap($cap)) {
+                $role->add_cap($cap);
+                $changed=true;
+            }
+        }
+        // The current user may have loaded capabilities before this repair.
+        if ($changed) {
+            $user=wp_get_current_user();
+            if (in_array('administrator',(array)$user->roles,true)) $user->get_role_caps();
+        }
     }
 
     public static function hooks(): void {
