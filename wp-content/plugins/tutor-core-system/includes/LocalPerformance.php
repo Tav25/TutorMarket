@@ -7,6 +7,9 @@ final class LocalPerformance {
     private static int $adminStart=0;
     private static int $adminEnd=0;
     private static int $handlerStart=0;
+    private static int $redirectAt=0;
+    private static int $shutdownAt=0;
+    private static int $cronRemoved=0;
 
     public static function matches(string $environment,string $method,string $script,mixed $action): bool {
         return $environment==='local' && $method==='POST'
@@ -25,6 +28,10 @@ final class LocalPerformance {
             add_action('admin_post_'.$action,[self::class,'beginHandler'],-1000);
         }
         add_filter('wp_redirect',[self::class,'timing'],PHP_INT_MAX);
+        // WP 6.9+ may spawn its loopback HTTP request during shutdown.
+        // Leave scheduled events untouched; ordinary page requests still spawn cron.
+        add_action('shutdown',[self::class,'beginShutdown'],-1000);
+        add_action('shutdown',[self::class,'endShutdown'],PHP_INT_MAX);
     }
 
     public static function beginAdmin(): void {
@@ -39,7 +46,34 @@ final class LocalPerformance {
     public static function endAdmin(): void { self::$adminEnd=hrtime(true); }
     public static function beginHandler(): void { self::$handlerStart=hrtime(true); }
 
+    public static function beginShutdown(): void {
+        self::$shutdownAt=hrtime(true);
+        foreach (['_wp_cron','wp_cron'] as $callback) {
+            while (($priority=has_action('shutdown',$callback))!==false) {
+                if (!remove_action('shutdown',$callback,$priority)) break;
+                self::$cronRemoved++;
+            }
+        }
+        // This is a response header only when Apache has not sent the response yet.
+        if (!headers_sent() && self::$redirectAt) {
+            header('Server-Timing: redirect_to_shutdown;dur='.number_format((self::$shutdownAt-self::$redirectAt)/1e6,2,'.',''),false);
+        }
+    }
+
+    public static function endShutdown(): void {
+        $now=hrtime(true);
+        $duration=isset($_SERVER['REQUEST_TIME_FLOAT'])?max(0,(microtime(true)-(float)$_SERVER['REQUEST_TIME_FLOAT'])*1000):0;
+        $shutdown=self::$shutdownAt?($now-self::$shutdownAt)/1e6:0;
+        $tail=self::$redirectAt?($now-self::$redirectAt)/1e6:0;
+        if (!headers_sent()) {
+            header('Server-Timing: shutdown;dur='.number_format($shutdown,2,'.','').', php_end;dur='.number_format($duration,2,'.',''),false);
+        }
+        // No usernames, passwords, cookies, request bodies, or URLs in diagnostics.
+        error_log(sprintf('[TutorMarket perf] php_end=%.2fms shutdown=%.2fms redirect_tail=%.2fms cron_callbacks_removed=%d', $duration,$shutdown,$tail,self::$cronRemoved));
+    }
+
     public static function timing(string $location): string {
+        self::$redirectAt=hrtime(true);
         if (!headers_sent()) {
             $now=hrtime(true);
             $timings=[];
