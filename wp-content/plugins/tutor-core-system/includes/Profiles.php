@@ -201,8 +201,22 @@ final class Profiles {
         button.disabled=true;
         status.textContent='Сохраняем анкету…';
         try {
-            const response=await fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin'});
-            const result=await response.json();
+            const endpoint=new URL(form.getAttribute('action'),window.location.href);
+            endpoint.protocol=window.location.protocol;
+            endpoint.host=window.location.host;
+            const response=await fetch(endpoint.href,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{Accept:'application/json'}});
+            const body=await response.text();
+            let result;
+            try {result=JSON.parse(body);} catch {
+                status.textContent=response.status===403
+                    ? 'Сессия или защита формы устарела. Обновите страницу перед повторным сохранением.'
+                    : 'Сервер вернул неожиданный ответ (HTTP '+response.status+'). Данные остались в форме.';
+                return;
+            }
+            if(typeof result!=='object'||result===null||typeof result.success!=='boolean') {
+                status.textContent='Некорректный ответ обработчика анкеты (HTTP '+response.status+'). Данные остались в форме.';
+                return;
+            }
             if (!result.success) {
                 status.textContent=result.data.message||'Исправьте отмеченные поля.';
                 showErrors(result.data.errors||{});
