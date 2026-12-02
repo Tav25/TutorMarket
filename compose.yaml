@@ -16,6 +16,11 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
   wordpress:
     image: wordpress:php8.3-apache
     restart: unless-stopped
@@ -32,9 +37,10 @@ services:
       WORDPRESS_CONFIG_EXTRA: |
         define('WP_ENVIRONMENT_TYPE', 'local');
         define('DISALLOW_FILE_EDIT', true);
+        define('TCS_LOCAL_SMTP_HOST', 'mailpit');
     volumes:
       - wp_data:/var/www/html
-      - ./wp-content/plugins/tutor-marketplace:/var/www/html/wp-content/plugins/tutor-marketplace
+      - ./wp-content/plugins/tutor-core-system:/var/www/html/wp-content/plugins/tutor-core-system
       - ./wp-content/themes/tutor-market-theme:/var/www/html/wp-content/themes/tutor-market-theme
 
 volumes:

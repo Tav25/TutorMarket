@@ -1,0 +1,2 @@
+# Database — schema v1
+The five InnoDB tables are declared in includes/Database.php. Names use the configured WordPress prefix. Wallet balance and monetary snapshots use DECIMAL(12,2); times are UTC. Unique wallet per user, slot per tutor/start, booking request per student, ledger operation key and package purchase per student/request. No destructive uninstall. Migration v1 is additive. Monetary constraints and state transitions are enforced by the planned service layer; schema alone does not provide those guarantees. Runtime migration and index tests are pending.
