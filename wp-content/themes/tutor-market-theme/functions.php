@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.2.0';
+const TM_DESIGN_VERSION='0.2.1';
 require_once __DIR__.'/inc/content.php';
 
 add_action('after_setup_theme',static function() {
@@ -11,12 +11,23 @@ add_action('after_setup_theme',static function() {
 add_action('wp_enqueue_scripts',static function() {
     wp_enqueue_style('tutormarket-design',get_stylesheet_uri(),[],TM_DESIGN_VERSION);
     wp_enqueue_script('tutormarket-design',get_theme_file_uri('/assets/site.js'),[],TM_DESIGN_VERSION,true);
+    if (tm_design_is_tutor_workspace()) {
+        wp_enqueue_style('tutormarket-tutor-workspace',get_theme_file_uri('/assets/tutor-workspace.css'),['tutormarket-design'],TM_DESIGN_VERSION);
+    }
 });
 add_action('after_switch_theme','tm_design_install_content');
 add_filter('do_shortcode_tag',static function($output,$tag) {
     $classes=['tcs_catalog'=>'tm-catalog','tcs_login'=>'tm-auth','tcs_register'=>'tm-auth','tcs_dashboard'=>'tm-dashboard'];
     return isset($classes[$tag])?'<div class="tm-entry '.$classes[$tag].'">'.$output.'</div>':$output;
 },10,2);
+
+function tm_design_is_tutor_workspace(): bool {
+    return is_page('dashboard') && is_user_logged_in()
+        && !current_user_can('manage_options') && !current_user_can('tcs_manage')
+        && class_exists('\\TutorMarket\\Auth')
+        && shortcode_exists('tcs_dashboard')
+        && \\TutorMarket\\Auth::role(get_current_user_id(),'tutor');
+}
 
 function tm_design_cabinet_url(): string {
     if (current_user_can('tcs_manage') || current_user_can('manage_options')) return home_url('/market-admin/');
