@@ -12,7 +12,12 @@ final class DemoData {
     }
     /** One-time installation for the coursework, on the next administrator visit. */
     public static function installCoursework(): void {
-        if (!AdminPanel::allowed() || get_option('tcs_coursework_installed_v1')) return;
+        if (!AdminPanel::allowed()) return;
+        if (get_option('tcs_coursework_installed_v1')) {
+            try {self::setCourseworkPasswords();delete_option('tcs_coursework_error_v1');}
+            catch (\Throwable $e) {update_option('tcs_coursework_error_v1','Не удалось обновить пароли учебных аккаунтов. Обновите страницу для повторной попытки.',false);}
+            return;
+        }
         $last=(int)get_option('tcs_coursework_attempt_v1');
         if ($last && time()-$last<60) return;
         update_option('tcs_coursework_attempt_v1',time(),false);
@@ -28,11 +33,31 @@ final class DemoData {
                     if (is_wp_error($result)) throw new \RuntimeException('Не удалось обновить текст анкеты.');
                 }
             }
+            self::setCourseworkPasswords();
             update_option('tcs_coursework_installed_v1',1,false);
             delete_option('tcs_coursework_error_v1');
         } catch (\Throwable $e) {
             update_option('tcs_coursework_error_v1',$e instanceof \RuntimeException?$e->getMessage():'Не удалось заполнить сайт. Обновите страницу через минуту.',false);
         }
+    }
+    private static function setCourseworkPasswords(): void {
+        $batch=get_option(self::OPTION);
+        if (!is_array($batch) || empty($batch['users'])) return;
+        $version=hash('sha256',wp_json_encode([$batch['users'],$batch['created_at']]));
+        if (get_option('tcs_coursework_passwords_v1')===$version) return;
+        if (function_exists('set_time_limit')) @set_time_limit(180);
+        foreach ($batch['users'] as $id) {
+            $id=(int)$id;
+            $user=get_userdata($id);
+            if (!$user || get_user_meta($id,'_tcs_demo_batch',true)!==self::TAG) continue;
+            if (user_can($user,'manage_options') || user_can($user,'tcs_manage')) continue;
+            if (!wp_check_password('123456',$user->user_pass,$id)) wp_set_password('123456',$id);
+            clean_user_cache($id);
+            $fresh=get_userdata($id);
+            if (!$fresh || !wp_check_password('123456',$fresh->user_pass,$id)) throw new \RuntimeException('Не удалось сохранить пароль учебного аккаунта.');
+        }
+        update_option('tcs_coursework_passwords_v1',$version,false);
+        if (get_option('tcs_coursework_passwords_v1')!==$version) throw new \RuntimeException('Не удалось сохранить состояние обновления паролей.');
     }
     public static function handle(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !current_user_can('manage_options') || !check_ajax_referer('tcs_demo_data','nonce',false)) wp_send_json_error(['message'=>'Доступно только владельцу сайта. Обновите страницу.'],403);
@@ -137,7 +162,7 @@ final class DemoData {
             if(is_array($existing)) return ['message'=>'Демонабор уже создан. Повторных пользователей и операций не добавлено.','summary'=>$existing['summary']];
             self::preflight();$plan=self::plan(Database::now());
             foreach(array_merge($plan['students'],$plan['tutors']) as $row) if(username_exists($row['login']) || email_exists($row['login'].'@example.invalid')) throw new \RuntimeException('Есть совпадение с существующим демологином. Ничего не изменено.');
-            $password??=wp_generate_password(6,false);
+            $password??='123456';
             $manifest=Database::transaction(static function() use ($plan,$password,$actor,&$users,&$posts,&$terms,&$userObjects) {
                 global $wpdb;
                 $ids=['students'=>[],'tutors'=>[]];$manifest=['users'=>[],'profiles'=>[],'bookings'=>[],'slots'=>[],'journal'=>[],'created_at'=>$plan['now']];
@@ -189,7 +214,7 @@ final class DemoData {
                 if(get_option(self::OPTION)!==$manifest) throw new \RuntimeException('Не удалось сохранить отметку импорта.');
                 return $manifest;
             });
-            return ['message'=>'Демонабор создан. Общий пароль демопользователей: '.$password.'. Сохраните его: повторно он не показывается.','summary'=>$manifest['summary']];
+            return ['message'=>'Учебные данные созданы. Пароль всех созданных учеников и репетиторов: 123456.','summary'=>$manifest['summary']];
         } finally {
             foreach($userObjects as $user) if($user) clean_user_cache($user);foreach($posts as $id) clean_post_cache($id);
             foreach($terms as $id) clean_term_cache($id,'tutor_subject');
@@ -251,7 +276,7 @@ final class DemoData {
         if(!current_user_can('manage_options')) return '<p>Нет доступа.</p>';
         $batch=get_option(self::OPTION);$exists=is_array($batch);
         $out='<style>.tcs-demo-form label{display:grid;gap:8px;max-width:360px}.tcs-demo-form input{width:100%;min-width:0}.tcs-demo-form button{max-width:100%;white-space:normal;margin-top:12px}.tcs-demo-form [role=status]{overflow-wrap:anywhere}</style><section class="tm-card"><h2>История активного сайта</h2><p>50 вымышленных учеников и 12 опубликованных анкет репетиторов без фотографий. Занятия в прошлом и будущем, отмены, оценки, споры и согласованный журнал демоденег. Реальные письма не отправляются, адреса — example.invalid.</p><p>Даты отсчитываются от момента создания. Существующие аккаунты не меняются. Импорт выполняется только по этой кнопке.</p>';
-        if($exists) { $out.='<h3>Демонабор создан</h3><p>Сводка на момент импорта; текущие занятия и балансы доступны в разделах кабинета.</p><dl>';foreach($batch['summary'] as $key=>$value) $out.='<dt>'.esc_html(['students'=>'Ученики','tutors'=>'Репетиторы','bookings'=>'Всего занятий','completed'=>'Проведено','cancelled'=>'Отменено / возвраты','scheduled'=>'Запланировано / ждёт подтверждения','disputed'=>'Открытые споры','free_slots'=>'Свободные часы','journal'=>'Операции','topups_byn'=>'Пополнения, BYN','held_byn'=>'В резерве, BYN','balances_byn'=>'Баланс участников, BYN'][$key]??$key).'</dt><dd>'.esc_html((string)$value).'</dd>';$out.='</dl><p>Логины: tm_demo_student_01 … tm_demo_student_50; tm_demo_tutor_01 … tm_demo_tutor_12. Это обычные участники без прав администратора. Общий пароль был показан при создании; при необходимости пароль отдельного пользователя можно сменить в WordPress.</p>'; }
+        if($exists) { $out.='<h3>Демонабор создан</h3><p>Сводка на момент импорта; текущие занятия и балансы доступны в разделах кабинета.</p><dl>';foreach($batch['summary'] as $key=>$value) $out.='<dt>'.esc_html(['students'=>'Ученики','tutors'=>'Репетиторы','bookings'=>'Всего занятий','completed'=>'Проведено','cancelled'=>'Отменено / возвраты','scheduled'=>'Запланировано / ждёт подтверждения','disputed'=>'Открытые споры','free_slots'=>'Свободные часы','journal'=>'Операции','topups_byn'=>'Пополнения, BYN','held_byn'=>'В резерве, BYN','balances_byn'=>'Баланс участников, BYN'][$key]??$key).'</dt><dd>'.esc_html((string)$value).'</dd>';$out.='</dl><p>Логины: tm_demo_student_01 … tm_demo_student_50; tm_demo_tutor_01 … tm_demo_tutor_12. Это обычные участники без прав администратора. Пароль всех созданных учеников и репетиторов: 123456. Существующие аккаунты владельца и администраторов не изменяются.</p>'; }
         $out.='<form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="create">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<button>'.($exists?'Проверить: не создавать дубликаты':'Создать демоданные').'</button><p role="status" aria-live="polite" style="white-space:pre-wrap"></p></form></section>';
         if($exists) $out.='<section class="tm-card"><h2>Удаление демонабора</h2><p>Удалятся только записи этого импорта. Если появилась новая активность или аккаунту выданы права администратора, автоматическое удаление будет остановлено.</p><form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="remove">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<label>Введите DELETE DEMO <input name="confirmation" required pattern="DELETE DEMO" autocomplete="off"></label><button class="tm-secondary">Удалить демонабор</button><p role="status" aria-live="polite"></p></form></section>';
         return $out.<<<'HTML'
