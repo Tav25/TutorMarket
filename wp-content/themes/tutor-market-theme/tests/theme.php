@@ -1,14 +1,15 @@
 <?php
 // Isolated tests and previews. This script never loads wp-load.php or a live database.
 namespace {
-define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.7.0');
+define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.8.0');
 #[\AllowDynamicProperties] class WP_Post {}
 class WP_User {function __construct(public int $ID,public array $roles,public string $display_name){}}
 class WP_Error {}
+class JsonResult extends \Exception {function __construct(public bool $success,public array $data,public int $status=200){parent::__construct();}}
 $GLOBALS['actor']=0;$GLOBALS['meta']=[];$GLOBALS['postmeta']=[];$GLOBALS['options']=[];$GLOBALS['filters']=[];$GLOBALS['actions']=[];$GLOBALS['posts']=[];$GLOBALS['nextid']=1000;
 $GLOBALS['users']=[99=>new WP_User(99,['administrator'],'Владелец'),20=>new WP_User(20,['tcs_student'],'Учебный ученик'),10=>new WP_User(10,['tcs_tutor'],'Учебный преподаватель')];
 $GLOBALS['terms']=[(object)['term_id'=>1,'name'=>'Математика'],(object)['term_id'=>2,'name'=>'Английский язык'],(object)['term_id'=>3,'name'=>'Физика'],(object)['term_id'=>4,'name'=>'Информатика']];
-function fixture($id,$type,$slug,$title,$content='',$author=99) {$p=new WP_Post;foreach(['ID'=>$id,'post_type'=>$type,'post_name'=>$slug,'post_title'=>$title,'post_content'=>$content,'post_excerpt'=>'','post_author'=>$author,'post_status'=>'publish','post_date'=>'2026-12-02 12:00:00']as $k=>$v)$p->$k=$v;$GLOBALS['posts'][$id]=$p;return $p;}
+function fixture($id,$type,$slug,$title,$content='',$author=99) {$p=new WP_Post;foreach(['ID'=>$id,'post_type'=>$type,'post_name'=>$slug,'post_title'=>$title,'post_content'=>$content,'post_excerpt'=>'','post_author'=>$author,'post_status'=>'publish','post_date'=>'2026-12-02 12:00:00','post_modified_gmt'=>'2026-12-02 12:00:00']as $k=>$v)$p->$k=$v;$GLOBALS['posts'][$id]=$p;return $p;}
 fixture(1,'page','login','Вход','[tcs_login]');fixture(2,'page','register','Регистрация','[tcs_register]');fixture(3,'page','dashboard','Личный кабинет','[tcs_dashboard]');fixture(4,'page','tutors','Репетиторы','[tcs_catalog]');
 for($i=0;$i<3;$i++) {$id=201+$i;fixture($id,'tutor_profile','teacher-'.$id,'Учебный преподаватель '.($i+1),'Помогаю разобраться в теме и спокойно перейти к практике. На занятиях обсуждаем вопросы и разбираем задачи.',10+$i);$GLOBALS['postmeta'][$id]['_tcs_rate']=(string)(45+$i*5).'.00';$GLOBALS['users'][10+$i]=new WP_User(10+$i,['tcs_tutor'],'Учебный преподаватель '.($i+1));}
 function add_action($tag,$fn,...$args){$GLOBALS['actions'][$tag][]=$fn;}
@@ -24,7 +25,31 @@ function current_user_can($cap){return user_can($GLOBALS['actor'],$cap);}
 function get_users($args){return [99];}
 function get_user_meta($id,$key,...$args){return $GLOBALS['meta'][$id][$key]??'';}
 function get_post_meta($id,$key,...$args){return $GLOBALS['postmeta'][$id][$key]??'';}
-function update_post_meta($id,$key,$value){$GLOBALS['postmeta'][$id][$key]=$value;}
+function update_post_meta($id,$key,$value){if(($GLOBALS['fail_meta']??'')===$key)return false;$GLOBALS['postmeta'][$id][$key]=$value;return true;}
+function update_user_meta($id,$key,$value){$GLOBALS['meta'][$id][$key]=$value;return true;}
+function delete_user_meta($id,$key){unset($GLOBALS['meta'][$id][$key]);}
+function clean_user_cache($id){}
+function clean_post_cache($id){}
+function clean_object_term_cache(...$args){}
+function wp_cache_delete(...$args){}
+function wp_set_object_terms($id,$terms,$tax){$GLOBALS['profile_terms'][$id]=$terms;return $terms;}
+function wp_create_nonce($action){return 'test-nonce';}
+function check_ajax_referer(...$args){return $GLOBALS['valid_nonce']??true;}
+function wp_send_json_error($data,$status=400){throw new JsonResult(false,$data,$status);}
+function wp_send_json_success($data){throw new JsonResult(true,$data);}
+function sanitize_textarea_field($value){return trim(strip_tags($value));}
+function get_post_thumbnail_id($id){return (int)get_post_meta($id,'_thumbnail_id');}
+function set_post_thumbnail($id,$photo){update_post_meta($id,'_thumbnail_id',$photo);}
+function delete_post_thumbnail($id){unset($GLOBALS['postmeta'][$id]['_thumbnail_id']);}
+function has_post_thumbnail($id){return (bool)get_post_thumbnail_id($id);}
+function wp_attachment_is_image($id){return (get_post($id)->post_type??'')==='attachment';}
+function wp_get_attachment_image_url($id,$size){return get_post($id)?'http://theme.test/fixtures/photo.png':false;}
+function wp_get_attachment_image($id,$size,$icon=false,$attrs=[]){if(!get_post($id))return '';return '<img src="http://theme.test/fixtures/photo.png" width="200" height="200" class="'.esc_attr($attrs['class']??'').'" alt="'.esc_attr($attrs['alt']??'').'">';}
+function get_the_post_thumbnail($id,$size,$attrs=[]){return wp_get_attachment_image(get_post_thumbnail_id($id),$size,false,$attrs);}
+function wp_get_image_mime($path){$h=file_get_contents($path,false,null,0,12);return str_starts_with($h,"\x89PNG")?'image/png':(str_starts_with($h,"\xFF\xD8")?'image/jpeg':(str_starts_with($h,'RIFF')&&substr($h,8,4)==='WEBP'?'image/webp':false));}
+function wp_getimagesize($path){return getimagesize($path);}
+function wp_check_filetype_and_ext($path,$name,$mimes){$ext=strtolower(pathinfo($name,PATHINFO_EXTENSION));return ['ext'=>in_array($ext,['jpg','jpeg','png','webp'])?$ext:false,'type'=>['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][$ext]??false];}
+
 function get_option($key,$default=false){return $GLOBALS['options'][$key]??$default;}
 function update_option($key,$value,...$args){$GLOBALS['options'][$key]=$value;}
 function is_wp_error($value){return $value instanceof WP_Error;}
@@ -39,11 +64,11 @@ function get_post($id=0){return $GLOBALS['posts'][$id?:($GLOBALS['current']->ID?
 function get_page_by_path($slug,$output=OBJECT,$type='page'){foreach($GLOBALS['posts']as $p)if($p->post_name===$slug&&$p->post_type===$type)return $p;return null;}
 function wp_insert_post($data,$error=false){$id=$data['ID']??$GLOBALS['nextid']++;$p=$GLOBALS['posts'][$id]??fixture($id,$data['post_type'],$data['post_name'],$data['post_title']);foreach($data as $k=>$v)$p->$k=$v;return $id;}
 function get_posts($args){$r=array_values(array_filter($GLOBALS['posts'],static function($p)use($args){if(isset($args['post_type'])&&$p->post_type!==$args['post_type'])return false;if(isset($args['post_status'])&&!in_array($p->post_status,(array)$args['post_status'],true))return false;if(isset($args['author'])&&$p->post_author!==$args['author'])return false;if(isset($args['meta_key'])&&get_post_meta($p->ID,$args['meta_key'])!==$args['meta_value'])return false;return true;}));if(($args['fields']??'')==='ids')$r=array_map(static fn($p)=>$p->ID,$r);return isset($args['numberposts'])&&$args['numberposts']>0?array_slice($r,0,$args['numberposts']):$r;}
-function term_exists($slug,$taxonomy){return $GLOBALS['categories'][$slug]??null;}
+function term_exists($slug,$taxonomy){if($taxonomy==='tutor_subject')return in_array((int)$slug,[1,2,3,4],true)?['term_id'=>(int)$slug]:null;return $GLOBALS['categories'][$slug]??null;}
 function wp_insert_term($title,$tax,$args){$id=count($GLOBALS['categories']??[])+1;return $GLOBALS['categories'][$args['slug']]=['term_id'=>$id];}
 function wp_set_post_categories($id,$categories,$append=false){$GLOBALS['categories_by_post'][$id]=$categories;return $categories;}
 function get_terms(...$args){return $GLOBALS['terms'];}
-function wp_get_object_terms($id,$tax,$args){return ($args['fields']??'')==='ids'?[1,2]:['Математика','Английский язык'];}
+function wp_get_object_terms($id,$tax,$args){$ids=$GLOBALS['profile_terms'][$id]??[1,2];return ($args['fields']??'')==='ids'?$ids:array_map(static fn($v)=>$GLOBALS['terms'][$v-1]->name,$ids);}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
 function esc_attr($s){return esc_html($s);}
 function esc_textarea($s){return esc_html($s);}
@@ -90,19 +115,23 @@ class WP_Query {
  function __construct($args){$this->posts=get_posts($args);if(isset($args['post__not_in']))$this->posts=array_values(array_filter($this->posts,static fn($p)=>!in_array($p->ID,$args['post__not_in'],true)));if(isset($args['category_name']))$this->posts=array_values(array_filter($this->posts,static fn($p)=>!empty(get_post_meta($p->ID,'_tm_content_key'))));$this->found_posts=count($this->posts);$size=$args['posts_per_page']??20;$this->max_num_pages=(int)ceil($this->found_posts/$size);$this->posts=array_slice($this->posts,(($args['paged']??1)-1)*$size,$size);}
 }
 class FakeDB {
- public string $prefix='wp_';public array $args=[];
+ public string $prefix='wp_';public array $args=[];public array $locks=[];
  function prepare($sql,...$a){$key='q'.count($this->args);$this->args[$key]=[$sql,$a];return $key;}
- function get_var($key){[$sql,$a]=$this->args[$key];return str_contains($sql,'SUM(')?'45.00':'100.00';}
+ function get_row($key){return $GLOBALS['next_booking']??null;}
+ function get_var($key){[$sql,$a]=$this->args[$key];if(str_contains($sql,'GET_LOCK')){$this->locks[$a[0]]=true;return 1;}if(str_contains($sql,'RELEASE_LOCK')){unset($this->locks[$a[0]]);return 1;}if(str_contains($sql,'COUNT(*)'))return str_contains($sql,"booking_status='completed'")||str_contains($sql,"status='free'")?'1':'0';return str_contains($sql,'SUM(')?'45.00':'100.00';}
  function get_results($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'AVG(tutor_rating)'))return [];if(str_contains($sql,'wallet_transactions'))return [(object)['created_at'=>'2026-12-02 12:00:00','entry_type'=>'topup','booking_id'=>null,'delta_byn'=>'100.00','balance_after_byn'=>'100.00']];if(str_contains($sql,'FROM slots'))return [(object)['id'=>1,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','status'=>'free']];if(str_contains($sql,'FROM bookings'))return [(object)['id'=>2,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 12:00:00','end_at'=>'2026-12-01 13:00:00','total_price_byn'=>'45.00','booking_status'=>'completed','payment_status'=>'released','resolved_by'=>null,'resolved_at'=>null,'student_rating'=>null,'tutor_rating'=>null,'student_confirmed_at'=>'2026-12-01 13:00:00','tutor_confirmed_at'=>'2026-12-01 13:00:00','cancel_reason'=>'']];return [];}
 }
 $GLOBALS['wpdb']=new FakeDB;
-function wp_generate_uuid4(){return '12345678-1234-1234-1234-123456789abc';}
+function wp_generate_uuid4(){$GLOBALS['uuid_seq']=($GLOBALS['uuid_seq']??0)+1;return sprintf('12345678-1234-1234-1234-%012d',$GLOBALS['uuid_seq']);}
 }
 namespace TutorMarket {
-class Database {static function table($s){return $s;}static function now(){return '2026-12-02 12:00:00';}static function ensureWallet($id){}}
+class Database {
+ static function table($s){return $s;}static function now(){return '2026-12-02 12:00:00';}static function ensureWallet($id){}
+ static function transaction($work){$snapshot=serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta'],$GLOBALS['profile_terms']??[]]);try{return $work();}catch(\Throwable $e){[$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta'],$GLOBALS['profile_terms']]=unserialize($snapshot);throw $e;}}
+}
 }
 namespace {
-foreach(['Auth','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
+foreach(['Auth','TutorPhotos','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
 require dirname(__DIR__).'/functions.php';
 \TutorMarket\Schedule::hooks();
 function check($value,$name){if(!$value)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
@@ -116,7 +145,7 @@ $catalog=do_shortcode('[tcs_catalog]');check(str_contains($catalog,'class="tm-en
 $_COOKIE['tcs_csrf']=str_repeat('a',64);
 $register=do_shortcode('[tcs_register]');check(str_contains($register,'name="role"')&&str_contains($register,'maxlength="6"')&&str_contains($register,'value="tcs_register"'),'registration preserves handler and accepted password rule');
 $preview=sys_get_temp_dir().'/tutormarket-theme-preview';if(!is_dir($preview))mkdir($preview,0777,true);
-function renderPreview($name,$file,$post,$actor=0){$GLOBALS['current']=$post;$GLOBALS['loop_done']=false;$GLOBALS['actor']=$actor;$_GET=[];ob_start();(static function($__theme_file){require $__theme_file;})(dirname(__DIR__).'/'.$file);$html=(string)ob_get_clean();check(str_contains($html,'<!doctype html>')&&str_contains($html,'<main id="main-content"'),'renders '.$name);file_put_contents($GLOBALS['preview'].'/'.$name.'.html',$html);}
+function renderPreview($name,$file,$post,$actor=0,$query=[]){$GLOBALS['current']=$post;$GLOBALS['loop_done']=false;$GLOBALS['actor']=$actor;$_GET=$query;ob_start();(static function($__theme_file){require $__theme_file;})(dirname(__DIR__).'/'.$file);$html=(string)ob_get_clean();check(str_contains($html,'<!doctype html>')&&str_contains($html,'<main id="main-content"'),'renders '.$name);file_put_contents($GLOBALS['preview'].'/'.$name.'.html',$html);}
 $GLOBALS['preview']=$preview;
 renderPreview('home','front-page.php',get_post(1));
 renderPreview('catalog','page.php',get_post(4));

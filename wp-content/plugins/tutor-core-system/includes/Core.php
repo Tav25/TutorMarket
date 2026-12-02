@@ -34,6 +34,7 @@ final class Core {
         add_action('init', [Profiles::class,'register']);
         Auth::hooks();
         Profiles::hooks();
+        TutorPhotos::hooks();
         Schedule::hooks();
         Wallet::hooks();
         Disputes::hooks();
@@ -82,6 +83,7 @@ final class Core {
         if (!Auth::role($id,'student') && !Auth::role($id,'tutor')) return '<p>Личный кабинет предназначен для учеников и репетиторов.</p>';
         if (!Auth::verified($id)) return Auth::verificationNotice();
         try { Database::ensureWallet($id); } catch (\Throwable $e) { return '<p>Кошелёк временно недоступен.</p>'; }
+        if (Auth::role($id,'tutor')) return TutorDashboard::render($id);
         $out='<p>Вы вошли как '.esc_html(Auth::role($id,'tutor')?'репетитор':'ученик').'.</p>';
         $out.=Wallet::dashboard($id);
         if (Auth::role($id,'tutor')) $out.=Profiles::editForm();

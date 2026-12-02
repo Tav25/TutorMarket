@@ -105,7 +105,7 @@ require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 function check($condition,$name){if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
 function request($actor,$op,$data=[]){$GLOBALS['actor']=$actor;$_SERVER['REQUEST_METHOD']='POST';$_POST=['op'=>$op]+$data;try{\TutorMarket\AdminPanel::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'moderation locks released');return $r;}}
-function revision($post){return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true));}
+function revision($post){return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true).'|'.get_post_meta($post->ID,'_tcs_profile_revision',true));}
 \TutorMarket\AdminPanel::install();
 check(get_role('tcs_manager')->has_cap('tcs_manage')&&!get_role('tcs_manager')->has_cap('manage_options'),'market role has no WordPress settings capability');
 check((bool)get_page_by_path('market-admin'),'admin page created automatically');

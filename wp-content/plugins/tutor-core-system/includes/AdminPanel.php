@@ -118,7 +118,7 @@ final class AdminPanel {
     }
 
     private static function revision(object $post): string {
-        return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true));
+        return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true).'|'.get_post_meta($post->ID,'_tcs_profile_revision',true));
     }
 
     private static function form(string $op,string $body): string {
@@ -189,6 +189,11 @@ final class AdminPanel {
         foreach ($query->posts as $post) {
             $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
             $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(get_post_meta($post->ID,'_tcs_rate',true)).' BYN/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Предметы: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
+            if (class_exists(Profiles::class)) $out.=Profiles::photoHtml((int)$post->ID);
+            $education=(string)get_post_meta($post->ID,'_tcs_education',true);
+            $experience=(string)get_post_meta($post->ID,'_tcs_experience',true);
+            if ($education!=='') $out.='<p><strong>Образование:</strong> '.nl2br(esc_html($education)).'</p>';
+            if ($experience!=='') $out.='<p><strong>Опыт:</strong> '.(int)$experience.' полных лет</p>';
             $body='<input type="hidden" name="profile" value="'.(int)$post->ID.'"><input type="hidden" name="expected" value="'.esc_attr($post->post_status).'"><input type="hidden" name="revision" value="'.esc_attr(self::revision($post)).'">';
             if ($post->post_status!=='publish') $out.=self::form('approve',$body.'<button>Одобрить и опубликовать</button>');
             $out.=self::form('reject',$body.'<label>Причина отклонения <textarea name="reason" required maxlength="500" rows="2"></textarea></label><button class="tm-secondary">'.($post->post_status==='publish'?'Снять с публикации':'Отклонить анкету').'</button>');

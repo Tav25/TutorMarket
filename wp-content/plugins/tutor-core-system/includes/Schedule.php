@@ -41,25 +41,26 @@ final class Schedule {
             .wp_nonce_field('tcs_schedule','nonce',false,false).$body.'<p role="status" aria-live="polite"></p></form>';
     }
 
-    public static function dashboard(int $user): string {
+    public static function dashboard(int $user,string $view='all'): string {
         global $wpdb;
-        $out='<section><h2>Расписание и занятия</h2><p>Время: Минск (UTC+3). Продолжительность занятия — 60 минут.</p>';
+        $out='<section><h2>'.($view==='slots'?'Расписание':($view==='lessons'?'Мои занятия':'Расписание и занятия')).'</h2><p>Время: Минск (UTC+3). Продолжительность занятия — 60 минут.</p>';
         $slots=Database::table('slots');
         $tutor=Auth::role($user,'tutor');
-        if ($tutor) {
+        if ($tutor && $view!=='lessons') {
             $out.=self::form('add','<label>Дата и время <input type="datetime-local" name="start" required min="'.esc_attr((new \DateTimeImmutable('now',self::zone()))->format('Y-m-d\TH:i')).'"></label> <button>Добавить свободный час</button>');
             $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $slots WHERE tutor_id=%d AND status='free' AND start_at>%s ORDER BY start_at",$user,Database::now()));
             $out.='<h3>Свободное время</h3>';
             if (!$rows) $out.='<p>Свободных часов пока нет.</p>';
             foreach ($rows as $slot) $out.='<div><p>'.esc_html(self::label($slot->start_at)).' — '.esc_html(self::label($slot->end_at)).'</p>'
                 .self::form('delete','<input type="hidden" name="slot" value="'.(int)$slot->id.'"><button>Удалить свободный час</button>').'</div>';
-        } else {
+        } elseif (!$tutor) {
             $out.='<p>Выберите репетитора в <a href="'.esc_url(home_url('/tutors/')).'">каталоге</a>, откройте его анкету и выберите свободное время.</p>';
         }
+        if ($view==='slots') return $out.'</section>'.self::script();
         $bookings=Database::table('bookings');
         $column=$tutor?'tutor_id':'student_id';
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE $column=%d ORDER BY start_at DESC",$user));
-        $out.='<h3>Мои занятия</h3>';
+        if ($view!=='lessons') $out.='<h3>Мои занятия</h3>';
         if (!$rows) $out.='<p>Записей на занятия пока нет.</p>';
         foreach ($rows as $row) {
             $other=get_userdata((int)($tutor?$row->student_id:$row->tutor_id));
