@@ -7,7 +7,7 @@ final class Ratings {
     public static function save(object $booking,int $user): void {
         global $wpdb;
         if ($booking->booking_status!=='completed' || $booking->end_at>Database::now()
-            || !$booking->student_confirmed_at || !$booking->tutor_confirmed_at) {
+            || ((!$booking->student_confirmed_at || !$booking->tutor_confirmed_at) && (!$booking->resolved_by || !$booking->resolved_at))) {
             throw new \RuntimeException('Оценка доступна только после проведения и подтверждения занятия обеими сторонами.');
         }
         if ($user===(int)$booking->student_id && Auth::role($user,'student')) $column='tutor_rating';

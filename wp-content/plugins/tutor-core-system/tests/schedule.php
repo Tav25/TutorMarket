@@ -5,7 +5,8 @@ class WP_Post { public $ID=7; public $post_author=10; }
 class JsonResult extends \Exception { public function __construct(public bool $success, public array $data) {parent::__construct();} }
 function wp_send_json_error($data,$status=400) {throw new JsonResult(false,$data);}
 function wp_send_json_success($data) {throw new JsonResult(true,$data);}
-function check_ajax_referer(...$args) {return true;}
+function check_ajax_referer(...$args) {return $GLOBALS['nonce_valid']??true;}
+function current_user_can($cap) {return get_current_user_id()===99;}
 function get_current_user_id() {return $GLOBALS['user'];}
 function sanitize_textarea_field($value) {return trim(strip_tags($value));}
 function absint($value) {return abs((int)$value);}
@@ -23,7 +24,7 @@ class FakeDB {
   $rows=str_contains($sql,'FROM slots')?$this->slots:$this->bookings;
   foreach($rows as $row) {
    $who=str_contains($sql,'tutor_id=%d')?$row->tutor_id:$row->student_id;
-   if(isset($row->booking_status) && $row->booking_status!=='scheduled') continue;
+   if(isset($row->booking_status) && !in_array($row->booking_status,['scheduled','disputed'],true)) continue;
    if($who===$a[0]&&$row->start_at<$a[1]&&$row->end_at>$a[2])return $row->id;
   }
   return null;
@@ -38,6 +39,8 @@ class FakeDB {
   return isset($this->slots[$a[0]])?clone $this->slots[$a[0]]:null;
  }
  function get_results($key) {
+  if(str_contains($key,"WHERE booking_status='disputed'")) return array_values(array_filter($this->bookings,static fn($r)=>$r->booking_status==='disputed'));
+  if(str_contains($key,'WHERE resolved_by IS NOT NULL')) return array_values(array_filter($this->bookings,static fn($r)=>$r->resolved_by!==null));
   [$sql,$a]=$this->args[$key];
   if(!str_contains($sql,'AVG(tutor_rating)')) throw new \Exception('Unsupported result query');
   $groups=[];
@@ -59,12 +62,16 @@ class FakeDB {
    return 1;
   }
   if(str_starts_with($sql,'INSERT INTO slots')) {$id=count($this->slots)+1;$this->slots[$id]=(object)['id'=>$id,'tutor_id'=>$a[0],'start_at'=>$a[1],'end_at'=>$a[2],'status'=>'free'];return 1;}
-  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'held','package_id'=>null,'total_price_byn'=>$a[5],'tutor_confirmed_at'=>null,'student_confirmed_at'=>null,'tutor_rating'=>null,'student_rating'=>null];return 1;}
+  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'held','package_id'=>null,'total_price_byn'=>$a[5],'tutor_confirmed_at'=>null,'student_confirmed_at'=>null,'tutor_rating'=>null,'student_rating'=>null,'resolved_by'=>null,'resolved_at'=>null];return 1;}
   if(str_contains($sql,'SET tutor_rating=') || str_contains($sql,'SET student_rating=')) {
    $column=str_contains($sql,'SET tutor_rating=')?'tutor_rating':'student_rating';
    $row=$this->bookings[$a[2]];
    if($row->booking_status!=='completed' || $row->$column!==null) return 0;
    $row->$column=$a[0];return 1;
+  }
+  if(str_contains($sql,"SET booking_status='disputed'")) {$row=$this->bookings[$a[2]];$row->booking_status='disputed';$row->cancel_reason=$a[0];return 1;}
+  if(str_contains($sql,'SET booking_status=%s,payment_status=%s,cancel_reason=%s,resolved_by=')) {
+   $row=$this->bookings[$a[6]];$row->booking_status=$a[0];$row->payment_status=$a[1];$row->cancel_reason=$a[2];$row->resolved_by=$a[3];$row->resolved_at=$a[4];return 1;
   }
   if(str_starts_with($sql,'UPDATE bookings')) {
    if(str_contains($sql,"booking_status='cancelled'")) {$row=$this->bookings[$a[3]];$row->booking_status='cancelled';$row->payment_status=$a[0];$row->cancel_reason=$a[1];return 1;}
@@ -94,6 +101,7 @@ class Database {
 namespace {
 require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/Ratings.php';
+require __DIR__.'/../includes/Disputes.php';
 require __DIR__.'/../includes/Schedule.php';
 function check($condition,$name) {if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
 function request($user,$op,$data=[]) {$GLOBALS['user']=$user;$_SERVER['REQUEST_METHOD']='POST';$_POST=['op'=>$op]+$data;try{\TutorMarket\Schedule::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'locks released');return $r;}}
@@ -264,4 +272,76 @@ $html=\TutorMarket\Ratings::form($row,false);
 check(!str_contains($html,'<form')&&str_contains($html,'5 из 5'),'saved score replaces form');
 check(str_contains(\TutorMarket\Ratings::summary(['average'=>4.0,'votes'=>2]),'4,0 из 5'),'rating summary displays average');
 check(str_contains(\TutorMarket\Ratings::summary(null),'пока нет оценок'),'no votes is not displayed as zero');
+}
+
+namespace {
+function resolveDispute($user,$booking,$decision,$comment='Проверены обстоятельства') {
+ $GLOBALS['user']=$user;$_SERVER['REQUEST_METHOD']='POST';
+ $_POST=['booking'=>(string)$booking,'decision'=>$decision,'comment'=>$comment];
+ try {\TutorMarket\Disputes::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'admin locks released');return $r;}
+}
+$GLOBALS['rate']='45.00';
+$r=request(10,'add',['start'=>substr($future,0,10).'T14:00']);check($r->success,'dispute test slot added');
+$slotId=max(array_keys($db->slots));
+$r=request(20,'book',['slot'=>(string)$slotId,'request'=>'dispute-one']);check($r->success,'dispute test booking paid');
+$id=max(array_keys($db->bookings));$heldBalance=$db->wallets[20];$tutorBalance=$db->wallets[10];
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'Не состоялось']);check(!$r->success,'dispute before start rejected');
+$db->bookings[$id]->start_at=gmdate('Y-m-d H:i:s',time()-60);
+$db->bookings[$id]->end_at=gmdate('Y-m-d H:i:s',time()+3540);
+$r=request(10,'dispute',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success,'tutor cannot file student nonattendance claim');
+$r=request(21,'dispute',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success,'stranger cannot file dispute');
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'']);check(!$r->success,'dispute reason required');
+$GLOBALS['nonce_valid']=false;
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success,'dispute nonce enforced');
+$GLOBALS['nonce_valid']=true;
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'Занятие не состоялось']);check($r->success,'student opens dispute after start');
+check($db->bookings[$id]->booking_status==='disputed'&&$db->bookings[$id]->payment_status==='held'&&$db->wallets[20]===$heldBalance&&$db->wallets[10]===$tutorBalance,'dispute keeps funds reserved');
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'changed']);check($r->success&&$db->bookings[$id]->cancel_reason==='Занятие не состоялось','repeat dispute preserves original complaint');
+$r=request(10,'confirm',['booking'=>(string)$id]);check(!$r->success,'dispute blocks normal confirmation');
+$r=request(10,'cancel',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success,'dispute blocks normal cancellation');
+$r=resolveDispute(20,$id,'refund');check(!$r->success,'student cannot resolve dispute');
+$GLOBALS['nonce_valid']=false;
+$r=resolveDispute(99,$id,'refund');check(!$r->success,'admin resolution nonce enforced');
+$GLOBALS['nonce_valid']=true;
+$r=resolveDispute(99,$id,'refund','');check(!$r->success,'admin explanation required');
+$r=resolveDispute(99,$id,'complete');check(!$r->success,'admin cannot complete before end');
+$db->failJournal=true;
+$r=resolveDispute(99,$id,'refund');check(!$r->success&&$db->bookings[$id]->booking_status==='disputed'&&$db->wallets[20]===$heldBalance,'failed admin refund rolls back resolution');
+$db->failJournal=false;
+$r=resolveDispute(99,$id,'refund','Занятие не было проведено');check($r->success,'admin resolves by refund');
+check($db->bookings[$id]->payment_status==='refunded'&&$db->wallets[20]===\TutorMarket\Wallet::money(\TutorMarket\Wallet::cents($heldBalance)+4500)&&$db->slots[$slotId]->status==='free','resolution refunds original price and frees slot');
+check($db->bookings[$id]->resolved_by===99&&$db->bookings[$id]->resolved_at&&str_contains($db->bookings[$id]->cancel_reason,'Занятие не было проведено'),'admin and explanation recorded');
+$balance=$db->wallets[20];$count=count($db->entries);
+$r=resolveDispute(99,$id,'refund','repeat');check($r->success&&$db->wallets[20]===$balance&&count($db->entries)===$count,'repeat resolution cannot duplicate refund');
+$r=resolveDispute(99,$id,'complete');check(!$r->success,'resolved refund cannot become payment');
+$r=request(20,'book',['slot'=>(string)$slotId,'request'=>'dispute-two']);check($r->success,'student rebooks after resolved refund');
+$id=max(array_keys($db->bookings));
+$db->bookings[$id]->start_at=gmdate('Y-m-d H:i:s',time()-7200);$db->bookings[$id]->end_at=gmdate('Y-m-d H:i:s',time()-3600);
+$r=request(10,'confirm',['booking'=>(string)$id]);check($r->success,'one side confirms before claim');
+$r=request(20,'dispute',['booking'=>(string)$id,'reason'=>'Урок не проведён']);check($r->success,'dispute allowed while waiting second confirmation');
+$db->failJournal=true;
+$r=resolveDispute(99,$id,'complete');check(!$r->success&&$db->bookings[$id]->booking_status==='disputed'&&$db->wallets[10]===$tutorBalance,'failed admin payment rolls back resolution');
+$db->failJournal=false;
+$r=resolveDispute(99,$id,'complete','Проведение подтверждено материалами');check($r->success,'admin resolves by completion');
+check($db->bookings[$id]->booking_status==='completed'&&$db->bookings[$id]->payment_status==='released'&&$db->wallets[10]===\TutorMarket\Wallet::money(\TutorMarket\Wallet::cents($tutorBalance)+4500),'admin completion pays original price once');
+$balance=$db->wallets[10];$count=count($db->entries);
+$r=resolveDispute(99,$id,'complete');check($r->success&&$db->wallets[10]===$balance&&count($db->entries)===$count,'repeat admin completion pays once');
+$r=resolveDispute(99,$id,'refund');check(!$r->success,'resolved completion cannot refund');
+$r=request(20,'rate',['booking'=>(string)$id,'rating'=>'4']);check($r->success,'admin-verified completed lesson can be rated');
+}
+
+namespace {
+function get_userdata($id) {return (object)['display_name'=>'User '.$id];}
+$r=resolveDispute(99,2,'refund');check(!$r->success,'admin cannot resolve an undisputed lesson');
+$r=request(20,'dispute',['booking'=>'2','reason'=>'test']);check(!$r->success,'completed lesson cannot reopen as dispute');
+$db->bookings[99]=clone $db->bookings[$id];$db->bookings[99]->id=99;$db->bookings[99]->booking_status='disputed';$db->bookings[99]->resolved_by=null;$db->bookings[99]->resolved_at=null;$db->bookings[99]->payment_status='unpaid';$db->bookings[99]->cancel_reason='Legacy claim';
+$entries=count($db->entries);$balances=$db->wallets;
+$r=resolveDispute(99,99,'refund');check($r->success&&count($db->entries)===$entries&&$db->wallets===$balances,'legacy unpaid dispute creates no refund money');
+$db->bookings[100]=clone $db->bookings[99];$db->bookings[100]->id=100;$db->bookings[100]->booking_status='disputed';$db->bookings[100]->resolved_by=null;$db->bookings[100]->resolved_at=null;$db->bookings[100]->cancel_reason='<script>unsafe</script>';
+$GLOBALS['user']=99;
+ob_start();\TutorMarket\Disputes::page();$html=ob_get_clean();
+check(str_contains($html,'name="decision" required')&&str_contains($html,'name="comment" required')&&str_contains($html,'value="refund"')&&str_contains($html,'value="complete"'),'admin queue renders resolution form');
+check(str_contains($html,'&lt;script&gt;unsafe&lt;/script&gt;')&&!str_contains($html,'<script>unsafe</script>'),'admin queue escapes complaint text');
+$GLOBALS['user']=20;
+ob_start();\TutorMarket\Disputes::page();$html=ob_get_clean();check($html==='','admin queue hidden from student');
 }

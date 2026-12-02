@@ -36,6 +36,7 @@ final class Core {
         Profiles::hooks();
         Schedule::hooks();
         Wallet::hooks();
+        Disputes::hooks();
         add_shortcode('tcs_dashboard', [self::class,'dashboard']);
         add_action('admin_menu', [self::class,'adminMenu']);
         add_action('phpmailer_init', static function($mailer) {
