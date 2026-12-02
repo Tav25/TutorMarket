@@ -64,13 +64,34 @@ final class Schedule {
             $other=get_userdata((int)($tutor?$row->student_id:$row->tutor_id));
             $out.='<article><p>'.esc_html(self::label($row->start_at)).' — '.esc_html(self::label($row->end_at)).'</p><p>'
                 .esc_html(($tutor?'Ученик: ':'Репетитор: ').($other?$other->display_name:'Аккаунт удалён')).'</p><p>'
-                .esc_html($row->total_price_byn).' BYN · '.esc_html($row->booking_status==='scheduled'?'Запланировано':$row->booking_status)
+                .esc_html($row->total_price_byn).' BYN · '.esc_html(['scheduled'=>'Запланировано','cancelled'=>'Отменено','completed'=>'Проведено','disputed'=>'Спор'][$row->booking_status]??$row->booking_status)
                 .' · Без списания средств (демо)</p>';
             if (!$tutor && $row->booking_status==='scheduled') {
                 $links=get_user_meta((int)$row->tutor_id,'_tcs_meetings',true);
                 foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$name) {
                     $link=is_array($links)?(string)($links[$key]??''):'';
                     if ($link!=='' && Profiles::validMeeting($key,$link)) $out.='<p><a href="'.esc_url($link).'" target="_blank" rel="noopener noreferrer">'.esc_html($name).'</a></p>';
+                }
+            }
+            if ($row->booking_status==='cancelled') {
+                $out.='<p>Причина отмены: '.esc_html((string)$row->cancel_reason).'</p>';
+            }
+            if ($row->booking_status==='scheduled') {
+                $now=Database::now();
+                $body='<input type="hidden" name="booking" value="'.(int)$row->id.'">';
+                if ($tutor || $row->start_at>$now) {
+                    $out.=self::form('cancel',$body.'<label>Причина отмены <textarea name="reason" required maxlength="500"></textarea></label> <button>Отменить занятие</button>');
+                } else {
+                    $out.='<p>После начала ученик не может отменить занятие самостоятельно.</p>';
+                }
+                if ($row->end_at<=$now) {
+                    $mine=$tutor?$row->tutor_confirmed_at:$row->student_confirmed_at;
+                    $otherConfirmed=$tutor?$row->student_confirmed_at:$row->tutor_confirmed_at;
+                    if (!$mine) $out.=self::form('confirm',$body.'<button>Подтвердить проведение занятия</button>');
+                    else $out.='<p>Вы подтвердили проведение. Ожидается подтверждение второй стороны.</p>';
+                    if ($otherConfirmed && !$mine) $out.='<p>Вторая сторона уже подтвердила проведение.</p>';
+                } else {
+                    $out.='<p>Подтверждение проведения станет доступно после '.esc_html(self::label($row->end_at)).'.</p>';
                 }
             }
             $out.='</article>';
@@ -88,7 +109,7 @@ final class Schedule {
         if (!$rows) return $out.'<p>Свободного времени пока нет.</p></section>';
         $profile=self::profile($tutor);
         $price=get_post_meta($profile->ID,'_tcs_rate',true);
-        foreach ($rows as $slot) $out.=self::form('book','<input type="hidden" name="slot" value="'.(int)$slot->id.'"><p>'
+        foreach ($rows as $slot) $out.=self::form('book','<input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'"><input type="hidden" name="slot" value="'.(int)$slot->id.'"><p>'
             .esc_html(self::label($slot->start_at)).' — '.esc_html(self::label($slot->end_at)).' · '.esc_html($price)
             .' BYN</p><button>Записаться</button>');
         return $out.'</section>';
@@ -102,8 +123,15 @@ final class Schedule {
         $s=Database::table('slots'); $b=Database::table('bookings');
         $locks=[];
         try {
-            if (!in_array($op,['add','delete','book'],true)) throw new \RuntimeException('Неизвестное действие.');
-            if ($op==='book') {
+            if (!in_array($op,['add','delete','book','cancel','confirm'],true)) throw new \RuntimeException('Неизвестное действие.');
+            $student=$user;
+            if (in_array($op,['cancel','confirm'],true)) {
+                $booking=$wpdb->get_row($wpdb->prepare("SELECT * FROM $b WHERE id=%d",absint(Auth::value('booking'))));
+                if (!$booking || ((int)$booking->tutor_id!==$user && (int)$booking->student_id!==$user)) throw new \RuntimeException('Это занятие вам недоступно.');
+                if (!Auth::role($user,(int)$booking->tutor_id===$user?'tutor':'student')) throw new \RuntimeException('Нет доступа к занятию.');
+                $tutor=(int)$booking->tutor_id;
+                $student=(int)$booking->student_id;
+            } elseif ($op==='book') {
                 if (!Auth::role($user,'student')) throw new \RuntimeException('Запись доступна ученикам.');
                 $slot=$wpdb->get_row($wpdb->prepare("SELECT * FROM $s WHERE id=%d",absint(Auth::value('slot'))));
                 if (!$slot) throw new \RuntimeException('Свободное время не найдено.');
@@ -114,7 +142,7 @@ final class Schedule {
             }
             // Serialize all schedule changes for a tutor, and competing bookings by a student.
             $keys=['tutor:'.$tutor];
-            if ($op==='book') $keys[]='student:'.$user;
+            if (in_array($op,['book','cancel','confirm'],true)) $keys[]='student:'.$student;
             foreach ($keys as $key) {
                 $lock='tcs_schedule_'.md5($wpdb->prefix.'|'.$key);
                 if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) throw new \RuntimeException('Расписание сейчас обновляется. Повторите попытку.');
@@ -122,6 +150,10 @@ final class Schedule {
             }
             Database::transaction(static function() use ($wpdb,$op,$user,$tutor,$s,$b) {
                 $now=Database::now();
+                if (in_array($op,['cancel','confirm'],true)) {
+                    self::changeBooking($op,$user,$now);
+                    return;
+                }
                 if ($op==='add') {
                     $start=self::parseStart(Auth::value('start'));
                     $end=(new \DateTimeImmutable($start,new \DateTimeZone('UTC')))->modify('+60 minutes')->format('Y-m-d H:i:s');
@@ -138,9 +170,16 @@ final class Schedule {
                     return;
                 }
                 // Retry of an already committed request returns success, without a second booking.
-                $request='slot:'.$slot->id;
-                $existing=$wpdb->get_var($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND request_id=%s",$user,$request));
-                if ($existing) return;
+                $request=Auth::value('request');
+                if ($request==='') $request='slot:'.$slot->id; // Compatibility with already open forms.
+                if (!preg_match('/^[A-Za-z0-9:-]{1,64}$/D',$request)) throw new \RuntimeException('Обновите форму записи.');
+                $hash=hash('sha256',$user.'|'.$slot->id);
+                $existing=$wpdb->get_row($wpdb->prepare("SELECT * FROM $b WHERE student_id=%d AND request_id=%s",$user,$request));
+                if ($existing) {
+                    if (!hash_equals($existing->request_hash,$hash)) throw new \RuntimeException('Запрос уже использован для другого времени. Обновите страницу.');
+                    if ($existing->booking_status==='cancelled') throw new \RuntimeException('Эта запись отменена. Обновите страницу для новой записи.');
+                    return;
+                }
                 if ($slot->status!=='free' || $slot->start_at<=$now) throw new \RuntimeException('Этот час уже занят или прошёл. Выберите другое время.');
                 $profile=self::profile($tutor);
                 if (!$profile) throw new \RuntimeException('Анкета репетитора больше недоступна.');
@@ -148,11 +187,11 @@ final class Schedule {
                 if (!is_numeric($rate) || (float)$rate<=0) throw new \RuntimeException('У репетитора не указана цена занятия.');
                 $overlap=$wpdb->get_var($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND booking_status='scheduled' AND start_at<%s AND end_at>%s LIMIT 1",$user,$slot->end_at,$slot->start_at));
                 if ($overlap) throw new \RuntimeException('На это время у вас уже есть занятие.');
-                Database::query($wpdb->prepare("INSERT INTO $b (student_id,tutor_id,start_at,end_at,duration_minutes,hourly_rate_byn,total_price_byn,booking_status,payment_status,request_id,request_hash,created_at,updated_at) VALUES (%d,%d,%s,%s,60,%s,%s,'scheduled','unpaid',%s,%s,%s,%s)",$user,$tutor,$slot->start_at,$slot->end_at,$rate,$rate,$request,hash('sha256',$user.'|'.$slot->id),$now,$now));
+                Database::query($wpdb->prepare("INSERT INTO $b (student_id,tutor_id,start_at,end_at,duration_minutes,hourly_rate_byn,total_price_byn,booking_status,payment_status,request_id,request_hash,created_at,updated_at) VALUES (%d,%d,%s,%s,60,%s,%s,'scheduled','unpaid',%s,%s,%s,%s)",$user,$tutor,$slot->start_at,$slot->end_at,$rate,$rate,$request,$hash,$now,$now));
                 $id=(int)$wpdb->insert_id;
                 if (Database::query($wpdb->prepare("UPDATE $s SET status='booked',booking_id=%d WHERE id=%d AND status='free'",$id,$slot->id))!==1) throw new \RuntimeException('Этот час уже занят.');
             });
-            $message=match($op) {'add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.',default=>'Вы записаны на занятие. Оно появилось в вашем кабинете.'};
+            $message=match($op) {'add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.','cancel'=>'Занятие отменено.','confirm'=>'Подтверждение проведения сохранено.',default=>'Вы записаны на занятие. Оно появилось в вашем кабинете.'};
         } catch (\Throwable $e) {
             // Return business errors to the form; keep database internals out of the UI.
             $message=$e instanceof \RuntimeException && $e->getMessage()!=='Database operation failed'
@@ -163,6 +202,33 @@ final class Schedule {
         }
         if (!empty($failed)) wp_send_json_error(['message'=>$message],422);
         wp_send_json_success(['message'=>$message]);
+    }
+
+
+    private static function changeBooking(string $op,int $user,string $now): void {
+        global $wpdb;
+        $b=Database::table('bookings'); $s=Database::table('slots');
+        $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM $b WHERE id=%d FOR UPDATE",absint(Auth::value('booking'))));
+        if (!$row || ((int)$row->student_id!==$user && (int)$row->tutor_id!==$user)) throw new \RuntimeException('Это занятие вам недоступно.');
+        $tutor=(int)$row->tutor_id===$user;
+        // Repeated clicks are safe, but a terminal state cannot be changed to another one.
+        if (($op==='cancel' && $row->booking_status==='cancelled') || ($op==='confirm' && $row->booking_status==='completed')) return;
+        if ($row->booking_status!=='scheduled') throw new \RuntimeException('Статус этого занятия уже изменён. Обновите страницу.');
+        if ($row->payment_status!=='unpaid') throw new \RuntimeException('Это занятие требует обработки оплаты. Обратитесь к администратору.');
+        if ($op==='cancel') {
+            if (!$tutor && $row->start_at<=$now) throw new \RuntimeException('Ученик может отменить занятие только до его начала.');
+            $reason=sanitize_textarea_field(Auth::value('reason'));
+            if ($reason==='' || preg_match_all('/./us',$reason)>500) throw new \RuntimeException('Укажите причину отмены (до 500 символов).');
+            Database::query($wpdb->prepare("UPDATE $b SET booking_status='cancelled',cancel_reason=%s,updated_at=%s WHERE id=%d",$reason,$now,$row->id));
+            Database::query($wpdb->prepare("UPDATE $s SET status='free',booking_id=NULL WHERE booking_id=%d",$row->id));
+            return;
+        }
+        if ($row->end_at>$now) throw new \RuntimeException('Подтвердить проведение можно только после окончания занятия.');
+        $column=$tutor?'tutor_confirmed_at':'student_confirmed_at';
+        if ($row->$column) return;
+        $other=$tutor?$row->student_confirmed_at:$row->tutor_confirmed_at;
+        $state=$other?'completed':'scheduled';
+        Database::query($wpdb->prepare("UPDATE $b SET $column=%s,booking_status=%s,updated_at=%s WHERE id=%d",$now,$state,$now,$row->id));
     }
 
     private static function script(): string {

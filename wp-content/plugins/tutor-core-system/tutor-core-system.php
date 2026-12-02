@@ -2,14 +2,14 @@
 /**
  * Plugin Name: Tutor Core System
  * Description: Functional core of TutorMarket.
- * Version: 0.3.0
+ * Version: 0.3.1
  * Requires at least: 6.6
  * Requires PHP: 8.3
  * Text Domain: tutor-core-system
  */
 namespace TutorMarket;
 defined('ABSPATH') || exit;
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const FILE = __FILE__;
 require_once __DIR__ . '/includes/Database.php';
 require_once __DIR__ . '/includes/Auth.php';
