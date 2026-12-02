@@ -1,9 +1,13 @@
-# Run from any directory; does not delete containers, volumes or data.
+# Run from any directory; preserve the WordPress and database volumes.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+$testPath = '/var/www/html/wp-content/plugins/tutor-core-system/tests'
 docker compose up -d
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-docker compose exec -T wordpress sh -c 'find /var/www/html/wp-content/plugins/tutor-core-system -name "*.php" -print0 | xargs -0 -r -n1 php -l'
+docker compose exec -T wordpress php "$testPath/lint.php"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-docker compose exec -T wordpress php /var/www/html/wp-content/plugins/tutor-core-system/tests/installation.php --activate
+# Separate processes: activation after init cannot register shortcodes for that same request.
+docker compose exec -T wordpress php "$testPath/installation.php" --activate
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+docker compose exec -T wordpress php "$testPath/installation.php" --repair-pages
 exit $LASTEXITCODE

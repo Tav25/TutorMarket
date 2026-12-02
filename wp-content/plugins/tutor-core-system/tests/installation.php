@@ -15,15 +15,25 @@ function check_install(bool $pass, string $label): void {
     echo ($pass ? '[PASS] ' : '[FAIL] ') . $label . PHP_EOL;
 }
 try {
-    if (!is_plugin_active($plugin)) {
-        if (!in_array('--activate', $argv, true)) {
-            throw new RuntimeException('Plugin inactive. Run with --activate or activate it in WordPress.');
+    if (in_array('--activate', $argv, true)) {
+        if (!is_plugin_active($plugin)) {
+            $admins = get_users(['role'=>'administrator','number'=>1,'fields'=>'ID']);
+            if (!$admins) throw new RuntimeException('Administrator not found');
+            wp_set_current_user((int)$admins[0]);
+            $result = activate_plugin($plugin);
+            if (is_wp_error($result)) throw new RuntimeException('Activation failed: '.$result->get_error_code());
         }
+        echo "[PASS] Plugin active; start a fresh PHP process for runtime checks.".PHP_EOL;
+        exit(0);
+    }
+    if (!is_plugin_active($plugin)) throw new RuntimeException('Plugin inactive. Run with --activate first.');
+    if (!class_exists(\TutorMarket\Core::class)) throw new RuntimeException('Plugin bootstrap missing');
+    if (in_array('--repair-pages', $argv, true)) {
         $admins = get_users(['role'=>'administrator','number'=>1,'fields'=>'ID']);
         if (!$admins) throw new RuntimeException('Administrator not found');
         wp_set_current_user((int)$admins[0]);
-        $result = activate_plugin($plugin);
-        if (is_wp_error($result)) throw new RuntimeException('Activation failed: '.$result->get_error_code());
+        // Only create missing pages; never overwrite existing page content.
+        \TutorMarket\Core::pages();
     }
     check_install(is_plugin_active($plugin), 'Plugin active');
     check_install(class_exists(\TutorMarket\Database::class), 'Database class loaded');
@@ -54,7 +64,12 @@ try {
     }
     foreach (['login'=>'tcs_login','register'=>'tcs_register','dashboard'=>'tcs_dashboard','tutors'=>'tcs_catalog'] as $slug=>$shortcode) {
         $page=get_page_by_path($slug,OBJECT,'page');
-        check_install($page && $page->post_status==='publish' && has_shortcode($page->post_content,$shortcode), 'Page /'.$slug.'/');
+        check_install(shortcode_exists($shortcode), 'Shortcode '.$shortcode.' registered');
+        $valid=$page && $page->post_status==='publish' && has_shortcode($page->post_content,$shortcode);
+        check_install((bool)$valid, 'Page /'.$slug.'/');
+        if (!$valid) {
+            echo '  Detail: '.(!$page ? 'page not found' : 'ID='.$page->ID.' status='.$page->post_status.'; expected shortcode ['.$shortcode.']').PHP_EOL;
+        }
     }
     check_install((bool)get_option('permalink_structure'),'Pretty permalinks enabled');
     echo 'WordPress: '.get_bloginfo('version').'; TutorMarket: '.\TutorMarket\VERSION.PHP_EOL;
