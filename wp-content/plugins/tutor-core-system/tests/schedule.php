@@ -10,12 +10,13 @@ function get_current_user_id() {return $GLOBALS['user'];}
 function sanitize_textarea_field($value) {return trim(strip_tags($value));}
 function absint($value) {return abs((int)$value);}
 function get_posts($args) {return [new WP_Post];}
-function get_post_meta(...$args) {return '45.00';}
+function get_post_meta(...$args) {return $GLOBALS['rate']??'45.00';}
 class FakeDB {
- public $failFree=false; public $prefix='wp_'; public $slots=[]; public $bookings=[]; public $insert_id=0; public $args=[]; public $locks=[];
+ public $wallets=[20=>'200.00',21=>'200.00',10=>'0.00']; public $entries=[]; public $failJournal=false; public $failFree=false; public $prefix='wp_'; public $slots=[]; public $bookings=[]; public $insert_id=0; public $args=[]; public $locks=[];
  function prepare($sql,...$args) {$key='query'.count($this->args);$this->args[$key]=[$sql,$args];return $key;}
  function get_var($key) {
   [$sql,$a]=$this->args[$key];
+  if(str_contains($sql,'SELECT balance_byn')) return $this->wallets[$a[0]]??null;
   if(str_contains($sql,'GET_LOCK')) {$this->locks[$a[0]]=true;return 1;}
   if(str_contains($sql,'RELEASE_LOCK')) {unset($this->locks[$a[0]]);return 1;}
   if(str_contains($sql,'request_id')) {foreach($this->bookings as $b) if($b->student_id===$a[0]&&$b->request_id===$a[1])return $b->id;return null;}
@@ -29,6 +30,7 @@ class FakeDB {
  }
  function get_row($key) {
   [$sql,$a]=$this->args[$key];
+  if(str_contains($sql,'FROM wallet_transactions')) return isset($this->entries[$a[0]])?clone $this->entries[$a[0]]:null;
   if(str_contains($sql,'FROM bookings')) {
    if(str_contains($sql,'request_id')) {foreach($this->bookings as $b) if($b->student_id===$a[0]&&$b->request_id===$a[1])return clone $b;return null;}
    return isset($this->bookings[$a[0]])?clone $this->bookings[$a[0]]:null;
@@ -37,11 +39,18 @@ class FakeDB {
  }
  function query($key) {
   [$sql,$a]=$this->args[$key];
+  if(str_starts_with($sql,'UPDATE wallets')) {$this->wallets[$a[2]]=$a[0];return 1;}
+  if(str_starts_with($sql,'INSERT INTO wallet_transactions')) {
+   if($this->failJournal) throw new \RuntimeException('Database operation failed');
+   if(isset($this->entries[$a[0]])) throw new \RuntimeException('Duplicate ledger entry');
+   $this->entries[$a[0]]=(object)['user_id'=>$a[2],'delta_byn'=>$a[3],'balance_after_byn'=>$a[4],'request_hash'=>$a[6],'entry_type'=>$a[1]];
+   return 1;
+  }
   if(str_starts_with($sql,'INSERT INTO slots')) {$id=count($this->slots)+1;$this->slots[$id]=(object)['id'=>$id,'tutor_id'=>$a[0],'start_at'=>$a[1],'end_at'=>$a[2],'status'=>'free'];return 1;}
-  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'unpaid','tutor_confirmed_at'=>null,'student_confirmed_at'=>null];return 1;}
+  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'held','package_id'=>null,'total_price_byn'=>$a[5],'tutor_confirmed_at'=>null,'student_confirmed_at'=>null];return 1;}
   if(str_starts_with($sql,'UPDATE bookings')) {
-   if(str_contains($sql,"booking_status='cancelled'")) {$row=$this->bookings[$a[2]];$row->booking_status='cancelled';$row->cancel_reason=$a[0];return 1;}
-   $row=$this->bookings[$a[3]];$column=str_contains($sql,'SET tutor_confirmed_at')?'tutor_confirmed_at':'student_confirmed_at';$row->$column=$a[0];$row->booking_status=$a[1];return 1;
+   if(str_contains($sql,"booking_status='cancelled'")) {$row=$this->bookings[$a[3]];$row->booking_status='cancelled';$row->payment_status=$a[0];$row->cancel_reason=$a[1];return 1;}
+   $row=$this->bookings[$a[4]];$column=str_contains($sql,'SET tutor_confirmed_at')?'tutor_confirmed_at':'student_confirmed_at';$row->$column=$a[0];$row->booking_status=$a[1];$row->payment_status=$a[2];return 1;
   }
   if(str_contains($sql,"SET status='free'")) {
    if($this->failFree) throw new \RuntimeException('Database operation failed');
@@ -58,12 +67,14 @@ $GLOBALS['wpdb']=new FakeDB;
 namespace TutorMarket {
 class Auth { static function role($id,$role) {return $role==='tutor'?$id===10:in_array($id,[20,21]);} static function value($key) {return $_POST[$key]??'';} }
 class Database {
+ static function ensureWallet($user) {if(!isset($GLOBALS['wpdb']->wallets[$user]))$GLOBALS['wpdb']->wallets[$user]='0.00';}
  static function table($name) {return $name;} static function now() {return gmdate('Y-m-d H:i:s');}
  static function query($sql) {return $GLOBALS['wpdb']->query($sql);}
- static function transaction($fn) {$db=$GLOBALS['wpdb'];$snapshot=serialize([$db->slots,$db->bookings]);try{return $fn();}catch(\Throwable $e){[$db->slots,$db->bookings]=unserialize($snapshot);throw $e;}}
+ static function transaction($fn) {$db=$GLOBALS['wpdb'];$snapshot=serialize([$db->slots,$db->bookings,$db->wallets,$db->entries]);try{return $fn();}catch(\Throwable $e){[$db->slots,$db->bookings,$db->wallets,$db->entries]=unserialize($snapshot);throw $e;}}
 }
 }
 namespace {
+require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/Schedule.php';
 function check($condition,$name) {if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
 function request($user,$op,$data=[]) {$GLOBALS['user']=$user;$_SERVER['REQUEST_METHOD']='POST';$_POST=['op'=>$op]+$data;try{\TutorMarket\Schedule::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'locks released');return $r;}}
@@ -119,9 +130,72 @@ $db->failFree=true;
 $r=request(10,'cancel',['booking'=>'3','reason'=>'Не могу провести']);
 check(!$r->success&&$db->bookings[3]->booking_status==='scheduled'&&$db->slots[1]->status==='booked','failed slot release rolls back cancellation');
 $db->failFree=false;
-$db->bookings[3]->payment_status='held';
-$r=request(10,'cancel',['booking'=>'3','reason'=>'test']);check(!$r->success,'paid booking cannot bypass financial processing');
+$db->bookings[3]->payment_status='released';
+$r=request(10,'cancel',['booking'=>'3','reason'=>'test']);check(!$r->success,'invalid payment state cannot change');
 $db->bookings[3]->payment_status='unpaid';
 $r=request(10,'cancel',['booking'=>'3','reason'=>'Не могу провести']);check($r->success,'tutor can cancel started unfinished lesson');
 check($db->bookings[3]->booking_status==='cancelled','tutor cancellation persisted');
+}
+
+namespace {
+use TutorMarket\Wallet;
+use TutorMarket\Database;
+check($db->wallets[20]==='155.00','one active booking costs student 45 exactly');
+check($db->wallets[10]==='45.00','two confirmations paid tutor once');
+check(isset($db->entries['hold:1'],$db->entries['refund:1'],$db->entries['hold:2'],$db->entries['release:2']),'financial operations journaled');
+check(!isset($db->entries['refund:3']),'legacy unpaid cancellation gives no money');
+check(Wallet::cents('0.01')===1 && Wallet::cents('12,30')===1230 && Wallet::money(-1230)==='-12.30','exact decimal arithmetic');
+try {Wallet::cents('1.001');check(false,'bad precision');}catch(\RuntimeException $e){check(true,'extra decimal rejected');}
+try {Wallet::cents('-1');check(false,'negative amount');}catch(\RuntimeException $e){check(true,'negative amount rejected');}
+$GLOBALS['user']=20;
+function top($amount,$key) {Database::transaction(static function() use($amount,$key){Wallet::entry(20,$amount,'test-topup:'.$key,'topup',0,hash('sha256','20|'.$amount),'test');});}
+top(1230,'a');check($db->wallets[20]==='167.30','topup exact');
+top(1230,'a');check($db->wallets[20]==='167.30','topup retry does not duplicate');
+try {top(1231,'a');check(false,'different repeat');}catch(\RuntimeException $e){check($db->wallets[20]==='167.30','changed amount with same request rejected');}
+$db->failJournal=true;
+try {top(100,'b');check(false,'failed journal');}catch(\RuntimeException $e){check($db->wallets[20]==='167.30'&&!isset($db->entries['test-topup:b']),'journal failure rolls back balance');}
+$db->failJournal=false;
+$r=request(10,'add',['start'=>substr($future,0,10).'T12:00']);check($r->success,'new paid hour added');
+$slotId=max(array_keys($db->slots));
+$db->wallets[21]='0.00';
+$count=count($db->bookings);
+$r=request(21,'book',['slot'=>(string)$slotId,'request'=>'insufficient']);check(!$r->success&&count($db->bookings)===$count&&$db->slots[$slotId]->status==='free','insufficient funds leaves slot free and no booking');
+$db->wallets[21]='100.00';
+$db->failJournal=true;
+$r=request(21,'book',['slot'=>(string)$slotId,'request'=>'fail-hold']);check(!$r->success&&$db->wallets[21]==='100.00'&&$db->slots[$slotId]->status==='free','failed reserve rolls back booking and balance');
+$db->failJournal=false;
+$r=request(21,'book',['slot'=>(string)$slotId,'request'=>'paid-hour']);check($r->success&&$db->wallets[21]==='55.00','new paid booking holds funds');
+$id=max(array_keys($db->bookings));
+$db->failFree=true;
+$r=request(21,'cancel',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success&&$db->wallets[21]==='55.00'&&!isset($db->entries['refund:'.$id]),'failed slot release rolls back refund');
+$db->failFree=false;
+$r=request(21,'cancel',['booking'=>(string)$id,'reason'=>'test']);check($r->success&&$db->wallets[21]==='100.00'&&$db->bookings[$id]->payment_status==='refunded','paid cancellation refunds exact price');
+$r=request(21,'cancel',['booking'=>(string)$id,'reason'=>'test']);check($r->success&&$db->wallets[21]==='100.00','refund retry does not duplicate');
+}
+
+namespace {
+$r=request(21,'book',['slot'=>(string)$slotId,'request'=>'completion']);check($r->success,'rebook refunded paid slot');
+$id=max(array_keys($db->bookings));
+$db->bookings[$id]->start_at=gmdate('Y-m-d H:i:s',time()-7200);$db->bookings[$id]->end_at=gmdate('Y-m-d H:i:s',time()-3600);
+$GLOBALS['rate']='999.00'; // Changes after booking must not change settlement.
+$r=request(10,'confirm',['booking'=>(string)$id]);check($r->success&&$db->wallets[10]==='45.00','one confirmation keeps funds reserved');
+$db->failJournal=true;
+$r=request(21,'confirm',['booking'=>(string)$id]);
+check(!$r->success&&$db->wallets[10]==='45.00'&&$db->bookings[$id]->booking_status==='scheduled'&&!$db->bookings[$id]->student_confirmed_at,'failed release rolls back completion and second confirmation');
+$db->failJournal=false;
+$r=request(21,'confirm',['booking'=>(string)$id]);check($r->success&&$db->wallets[10]==='90.00'&&$db->bookings[$id]->payment_status==='released','completion releases stored price, ignoring changed tariff');
+$r=request(10,'confirm',['booking'=>(string)$id]);check($r->success&&$db->wallets[10]==='90.00','release retry pays only once');
+$r=request(21,'cancel',['booking'=>(string)$id,'reason'=>'test']);check(!$r->success&&$db->wallets[21]==='55.00','released lesson cannot refund');
+function topupRequest($user,$amount,$request) {
+ $GLOBALS['user']=$user;$_SERVER['REQUEST_METHOD']='POST';$_POST=['amount'=>$amount,'request'=>$request];
+ try {\TutorMarket\Wallet::topup();}catch(JsonResult $r){return $r;}
+}
+$key='12345678-1234-1234-1234-123456789abc';
+$before=$db->wallets[20];
+$r=topupRequest(10,'100',$key);check(!$r->success&&$db->wallets[20]===$before,'tutor cannot top up');
+$r=topupRequest(20,'0',$key);check(!$r->success,'zero topup rejected');
+$r=topupRequest(20,'10000.01',$key);check(!$r->success,'topup limit enforced');
+$r=topupRequest(20,'12.30',$key);check($r->success&&$db->wallets[20]==='179.60','topup endpoint credits authenticated student');
+$r=topupRequest(20,'12.30',$key);check($r->success&&$db->wallets[20]==='179.60','topup endpoint retry idempotent');
+$r=topupRequest(20,'12.31',$key);check(!$r->success&&$db->wallets[20]==='179.60','topup endpoint prevents changed retry');
 }

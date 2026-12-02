@@ -65,7 +65,7 @@ final class Schedule {
             $out.='<article><p>'.esc_html(self::label($row->start_at)).' — '.esc_html(self::label($row->end_at)).'</p><p>'
                 .esc_html(($tutor?'Ученик: ':'Репетитор: ').($other?$other->display_name:'Аккаунт удалён')).'</p><p>'
                 .esc_html($row->total_price_byn).' BYN · '.esc_html(['scheduled'=>'Запланировано','cancelled'=>'Отменено','completed'=>'Проведено','disputed'=>'Спор'][$row->booking_status]??$row->booking_status)
-                .' · Без списания средств (демо)</p>';
+                .' · '.esc_html(['held'=>'Оплата зарезервирована','released'=>'Начислено репетитору','refunded'=>'Возвращено ученику','unpaid'=>'Без оплаты (ранняя демозапись)'][$row->payment_status]??$row->payment_status).'</p>';
             if (!$tutor && $row->booking_status==='scheduled') {
                 $links=get_user_meta((int)$row->tutor_id,'_tcs_meetings',true);
                 foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$name) {
@@ -102,8 +102,9 @@ final class Schedule {
     public static function available(int $tutor): string {
         global $wpdb;
         if (!self::profile($tutor)) return '';
-        $out='<section><h2>Запись на занятие</h2><p>Минск (UTC+3). Занятие — 60 минут. Запись без списания средств (демо).</p>';
+        $out='<section><h2>Запись на занятие</h2><p>Минск (UTC+3). Занятие — 60 минут. При записи стоимость резервируется с демобаланса. Реальные деньги не используются.</p>';
         if (!Auth::role(get_current_user_id(),'student')) return $out.'<p>Для записи войдите под аккаунтом ученика.</p></section>';
+        $out.='<p><a href="'.esc_url(home_url('/dashboard/')).'">Пополнить демобаланс в кабинете</a></p>';
         $table=Database::table('slots');
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE tutor_id=%d AND status='free' AND start_at>%s ORDER BY start_at",$tutor,Database::now()));
         if (!$rows) return $out.'<p>Свободного времени пока нет.</p></section>';
@@ -187,8 +188,9 @@ final class Schedule {
                 if (!is_numeric($rate) || (float)$rate<=0) throw new \RuntimeException('У репетитора не указана цена занятия.');
                 $overlap=$wpdb->get_var($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND booking_status='scheduled' AND start_at<%s AND end_at>%s LIMIT 1",$user,$slot->end_at,$slot->start_at));
                 if ($overlap) throw new \RuntimeException('На это время у вас уже есть занятие.');
-                Database::query($wpdb->prepare("INSERT INTO $b (student_id,tutor_id,start_at,end_at,duration_minutes,hourly_rate_byn,total_price_byn,booking_status,payment_status,request_id,request_hash,created_at,updated_at) VALUES (%d,%d,%s,%s,60,%s,%s,'scheduled','unpaid',%s,%s,%s,%s)",$user,$tutor,$slot->start_at,$slot->end_at,$rate,$rate,$request,$hash,$now,$now));
+                Database::query($wpdb->prepare("INSERT INTO $b (student_id,tutor_id,start_at,end_at,duration_minutes,hourly_rate_byn,total_price_byn,booking_status,payment_status,request_id,request_hash,created_at,updated_at) VALUES (%d,%d,%s,%s,60,%s,%s,'scheduled','held',%s,%s,%s,%s)",$user,$tutor,$slot->start_at,$slot->end_at,$rate,$rate,$request,$hash,$now,$now));
                 $id=(int)$wpdb->insert_id;
+                Wallet::hold($user,$id,(string)$rate);
                 if (Database::query($wpdb->prepare("UPDATE $s SET status='booked',booking_id=%d WHERE id=%d AND status='free'",$id,$slot->id))!==1) throw new \RuntimeException('Этот час уже занят.');
             });
             $message=match($op) {'add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.','cancel'=>'Занятие отменено.','confirm'=>'Подтверждение проведения сохранено.',default=>'Вы записаны на занятие. Оно появилось в вашем кабинете.'};
@@ -214,12 +216,14 @@ final class Schedule {
         // Repeated clicks are safe, but a terminal state cannot be changed to another one.
         if (($op==='cancel' && $row->booking_status==='cancelled') || ($op==='confirm' && $row->booking_status==='completed')) return;
         if ($row->booking_status!=='scheduled') throw new \RuntimeException('Статус этого занятия уже изменён. Обновите страницу.');
-        if ($row->payment_status!=='unpaid') throw new \RuntimeException('Это занятие требует обработки оплаты. Обратитесь к администратору.');
+        if (!in_array($row->payment_status,['unpaid','held'],true) || $row->package_id) throw new \RuntimeException('Статус оплаты занятия не позволяет выполнить действие.');
         if ($op==='cancel') {
             if (!$tutor && $row->start_at<=$now) throw new \RuntimeException('Ученик может отменить занятие только до его начала.');
             $reason=sanitize_textarea_field(Auth::value('reason'));
             if ($reason==='' || preg_match_all('/./us',$reason)>500) throw new \RuntimeException('Укажите причину отмены (до 500 символов).');
-            Database::query($wpdb->prepare("UPDATE $b SET booking_status='cancelled',cancel_reason=%s,updated_at=%s WHERE id=%d",$reason,$now,$row->id));
+            Wallet::settle($row,true);
+            $payment=$row->payment_status==='held'?'refunded':'unpaid';
+            Database::query($wpdb->prepare("UPDATE $b SET booking_status='cancelled',payment_status=%s,cancel_reason=%s,updated_at=%s WHERE id=%d",$payment,$reason,$now,$row->id));
             Database::query($wpdb->prepare("UPDATE $s SET status='free',booking_id=NULL WHERE booking_id=%d",$row->id));
             return;
         }
@@ -228,7 +232,9 @@ final class Schedule {
         if ($row->$column) return;
         $other=$tutor?$row->student_confirmed_at:$row->tutor_confirmed_at;
         $state=$other?'completed':'scheduled';
-        Database::query($wpdb->prepare("UPDATE $b SET $column=%s,booking_status=%s,updated_at=%s WHERE id=%d",$now,$state,$now,$row->id));
+        if ($other) Wallet::settle($row,false);
+        $payment=$other && $row->payment_status==='held'?'released':$row->payment_status;
+        Database::query($wpdb->prepare("UPDATE $b SET $column=%s,booking_status=%s,payment_status=%s,updated_at=%s WHERE id=%d",$now,$state,$payment,$now,$row->id));
     }
 
     private static function script(): string {

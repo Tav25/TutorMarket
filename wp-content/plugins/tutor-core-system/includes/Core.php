@@ -35,6 +35,7 @@ final class Core {
         Auth::hooks();
         Profiles::hooks();
         Schedule::hooks();
+        Wallet::hooks();
         add_shortcode('tcs_dashboard', [self::class,'dashboard']);
         add_action('admin_menu', [self::class,'adminMenu']);
         add_action('phpmailer_init', static function($mailer) {
@@ -78,10 +79,8 @@ final class Core {
         if (!Auth::role($id,'student') && !Auth::role($id,'tutor')) return '<p>Личный кабинет предназначен для учеников и репетиторов.</p>';
         if (!Auth::verified($id)) return Auth::verificationNotice();
         try { Database::ensureWallet($id); } catch (\Throwable $e) { return '<p>Кошелёк временно недоступен.</p>'; }
-        global $wpdb;
-        $balance=$wpdb->get_var($wpdb->prepare('SELECT balance_byn FROM '.Database::table('wallets').' WHERE user_id=%d',$id));
         $out='<p>Вы вошли как '.esc_html(Auth::role($id,'tutor')?'репетитор':'ученик').'.</p>';
-        $out.='<p>Баланс (демо): '.esc_html($balance ?? '—').' BYN</p>';
+        $out.=Wallet::dashboard($id);
         if (Auth::role($id,'tutor')) $out.=Profiles::editForm();
         $out.=Schedule::dashboard($id);
         $out.='<p><a href="'.esc_url(home_url('/tutors/')).'">Каталог</a> | <a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></p>';
