@@ -6,16 +6,21 @@ final class Auth {
     public static function roles(): void {
         add_role('tcs_student','Ученик',['read'=>true,'tcs_student'=>true]);
         add_role('tcs_tutor','Репетитор',['read'=>true,'tcs_tutor'=>true]);
+        add_role('tcs_manager','Администратор маркетплейса',['read'=>true,'tcs_manage'=>true]);
         $admin=get_role('administrator');
-        if ($admin) $admin->add_cap('tcs_manage');
+        if ($admin && !$admin->has_cap('tcs_manage')) $admin->add_cap('tcs_manage');
     }
 
     public static function role(int $id,string $role): bool {
         $u=get_userdata($id);
-        return $u && in_array('tcs_'.$role,(array)$u->roles,true);
+        return $u && !get_user_meta($id,'_tcs_suspended',true) && in_array('tcs_'.$role,(array)$u->roles,true);
     }
     // Email confirmation is not required in the coursework registration flow.
     public static function verified(int $id): bool { return (bool)get_userdata($id); }
+
+    public static function destination(int $id): string {
+        return user_can($id,'tcs_manage') || user_can($id,'manage_options')?'/market-admin/':'/dashboard/';
+    }
 
     public static function hooks(): void {
         add_shortcode('tcs_login',[self::class,'loginForm']);
@@ -27,12 +32,14 @@ final class Auth {
         }
         add_action('admin_init',static function(){
             if (wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON) || basename($_SERVER['PHP_SELF'] ?? '')==='admin-post.php') return;
+            if (is_user_logged_in() && !current_user_can('manage_options') && current_user_can('tcs_manage')) {wp_safe_redirect(home_url('/market-admin/'));exit;}
             if (is_user_logged_in() && !current_user_can('manage_options') && (self::role(get_current_user_id(),'student') || self::role(get_current_user_id(),'tutor'))) {
                 wp_safe_redirect(home_url('/dashboard/')); exit;
             }
         });
         add_filter('show_admin_bar',static fn($show)=>current_user_can('manage_options')?$show:false);
         add_filter('login_redirect',static function($redirect,$requested,$user){
+            if ($user instanceof \WP_User && (user_can($user,'tcs_manage') || user_can($user,'manage_options'))) return home_url('/market-admin/');
             if ($user instanceof \WP_User && (self::role($user->ID,'student') || self::role($user->ID,'tutor'))) return home_url('/dashboard/');
             return $redirect;
         },10,3);
@@ -72,7 +79,7 @@ final class Auth {
     }
 
     private static function notice(): string {
-        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','exists'=>'Этот логин или email уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
+        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','suspended'=>'Аккаунт приостановлен администратором маркетплейса.','exists'=>'Этот логин или email уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
         $key=isset($_GET['tcs_msg']) && is_string($_GET['tcs_msg'])?sanitize_key($_GET['tcs_msg']):'';
         return isset($messages[$key])?'<p role="status">'.esc_html($messages[$key]).'</p>':'';
     }
@@ -86,7 +93,7 @@ final class Auth {
     }
 
     public static function loginForm(): string {
-        if (is_user_logged_in()) return '<p><a href="'.esc_url(home_url('/dashboard/')).'">Личный кабинет</a></p>';
+        if (is_user_logged_in()) return '<p><a href="'.esc_url(home_url(self::destination(get_current_user_id()))).'">Личный кабинет</a></p>';
         return self::notice().'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('login').
             '<p><label>Email или логин <input name="login" required autocomplete="username"></label></p><p><label>Пароль <input type="password" name="password" required autocomplete="current-password"></label></p><button>Войти</button></form><p><a href="'.esc_url(wp_lostpassword_url()).'">Забыли пароль?</a> | <a href="'.esc_url(home_url('/register/')).'">Регистрация</a></p>';
     }
@@ -99,17 +106,16 @@ final class Auth {
 
     public static function login(): void {
         self::check('login');
-        if (is_user_logged_in()) self::go('/dashboard/');
+        if (is_user_logged_in()) self::go(self::destination(get_current_user_id()));
         if (!self::limit('login')) self::go('/login/','limited');
         $u=wp_signon(['user_login'=>sanitize_text_field(self::value('login')),'user_password'=>self::value('password'),'remember'=>false],is_ssl());
-        if (is_wp_error($u)) self::go('/login/','login_failed');
-        if (user_can($u,'manage_options')) { wp_safe_redirect(admin_url()); exit; }
-        self::go('/dashboard/');
+        if (is_wp_error($u)) self::go('/login/',$u->get_error_code()==='tcs_suspended'?'suspended':'login_failed');
+        self::go(self::destination($u->ID));
     }
 
     public static function register(): void {
         self::check('register');
-        if (is_user_logged_in()) self::go('/dashboard/');
+        if (is_user_logged_in()) self::go(self::destination(get_current_user_id()));
         $email=sanitize_email(self::value('email'));
         $login=self::value('login');
         $password=self::value('password'); $role=self::value('role');

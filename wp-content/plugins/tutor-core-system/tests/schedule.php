@@ -6,7 +6,7 @@ class JsonResult extends \Exception { public function __construct(public bool $s
 function wp_send_json_error($data,$status=400) {throw new JsonResult(false,$data);}
 function wp_send_json_success($data) {throw new JsonResult(true,$data);}
 function check_ajax_referer(...$args) {return $GLOBALS['nonce_valid']??true;}
-function current_user_can($cap) {return get_current_user_id()===99;}
+function current_user_can($cap) {return get_current_user_id()===99 || (get_current_user_id()===98 && $cap==='tcs_manage');}
 function get_current_user_id() {return $GLOBALS['user'];}
 function sanitize_textarea_field($value) {return trim(strip_tags($value));}
 function absint($value) {return abs((int)$value);}
@@ -101,6 +101,7 @@ class Database {
 namespace {
 require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/Ratings.php';
+require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 require __DIR__.'/../includes/Schedule.php';
 function check($condition,$name) {if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
@@ -344,4 +345,9 @@ check(str_contains($html,'name="decision" required')&&str_contains($html,'name="
 check(str_contains($html,'&lt;script&gt;unsafe&lt;/script&gt;')&&!str_contains($html,'<script>unsafe</script>'),'admin queue escapes complaint text');
 $GLOBALS['user']=20;
 ob_start();\TutorMarket\Disputes::page();$html=ob_get_clean();check($html==='','admin queue hidden from student');
+}
+
+namespace {
+$r=resolveDispute(98,100,'refund','Решение администратора маркетплейса');
+check($r->success&&$db->bookings[100]->resolved_by===98,'marketplace manager can resolve disputes without WordPress settings capability');
 }

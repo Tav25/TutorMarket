@@ -13,7 +13,7 @@ final class Disputes {
 
     public static function handle(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте форму решения спора.'],405);
-        if (!current_user_can('manage_options') || !check_ajax_referer('tcs_resolve_dispute','nonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите администратором и обновите страницу.'],403);
+        if (!AdminPanel::allowed() || !check_ajax_referer('tcs_resolve_dispute','nonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите администратором и обновите страницу.'],403);
         global $wpdb;
         $table=Database::table('bookings'); $slots=Database::table('slots');
         $locks=[];
@@ -57,7 +57,7 @@ final class Disputes {
     }
 
     public static function page(): void {
-        if (!current_user_can('manage_options')) return;
+        if (!AdminPanel::allowed()) return;
         global $wpdb;
         $table=Database::table('bookings');
         $rows=$wpdb->get_results("SELECT * FROM $table WHERE booking_status='disputed' ORDER BY start_at");

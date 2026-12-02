@@ -67,6 +67,7 @@ final class Profiles {
         if (is_wp_error($chosen)) $chosen=[];
         $terms=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false]); if(is_wp_error($terms))$terms=[];
         $out='<h2>Анкета репетитора</h2><p>Статус: '.esc_html($post?->post_status ?? 'Не создана').'</p><form id="tcs-profile-form" method="post" action="'.esc_url(admin_url('admin-post.php')).'" novalidate><input type="hidden" name="action" value="tcs_profile">'.wp_nonce_field('tcs_profile','_wpnonce',true,false);
+        if ($id && get_post_meta($id,'_tcs_moderation_reason',true)) $out.='<p role="status">Причина отклонения: '.esc_html(get_post_meta($id,'_tcs_moderation_reason',true)).'</p>';
         $out.='<p><label>Имя <input name="title" required maxlength="100" value="'.esc_attr($post?->post_title ?? wp_get_current_user()->display_name).'"></label></p>';
         $out.='<p><label>Описание <textarea name="description" required maxlength="5000">'.esc_textarea($post?->post_content ?? '').'</textarea></label></p>';
         $out.='<p><label>Цена за час, BYN <input name="rate" type="number" step="0.01" min="0.01" max="10000" required value="'.esc_attr($rate).'"></label></p><fieldset><legend>Предметы</legend>';

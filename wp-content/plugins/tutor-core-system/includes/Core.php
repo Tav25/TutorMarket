@@ -37,6 +37,7 @@ final class Core {
         Schedule::hooks();
         Wallet::hooks();
         Disputes::hooks();
+        AdminPanel::hooks();
         add_shortcode('tcs_dashboard', [self::class,'dashboard']);
         add_action('admin_menu', [self::class,'adminMenu']);
         add_action('phpmailer_init', static function($mailer) {
@@ -77,6 +78,7 @@ final class Core {
     public static function dashboard(): string {
         if (!is_user_logged_in()) return '<p>Войдите в аккаунт: <a href="'.esc_url(home_url('/login/')).'">Вход</a>.</p>';
         $id=get_current_user_id();
+        if (AdminPanel::allowed()) return '<p><a href="'.esc_url(home_url('/market-admin/')).'">Открыть кабинет администратора маркетплейса</a></p>';
         if (!Auth::role($id,'student') && !Auth::role($id,'tutor')) return '<p>Личный кабинет предназначен для учеников и репетиторов.</p>';
         if (!Auth::verified($id)) return Auth::verificationNotice();
         try { Database::ensureWallet($id); } catch (\Throwable $e) { return '<p>Кошелёк временно недоступен.</p>'; }
