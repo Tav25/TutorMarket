@@ -93,7 +93,7 @@ final class Auth {
 
     public static function registerForm(): string {
         if (is_user_logged_in()) return '<p>Вы уже авторизованы.</p>';
-        return self::notice().'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('register').
+        return (isset($_GET['tcs_msg']) && $_GET['tcs_msg']==='limited' ? '' : self::notice()).'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('register').
             '<p><label>Логин <input name="login" required maxlength="60" autocomplete="username"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
     }
 
@@ -110,7 +110,6 @@ final class Auth {
     public static function register(): void {
         self::check('register');
         if (is_user_logged_in()) self::go('/dashboard/');
-        if (!self::limit('register',5)) self::go('/register/','limited');
         $email=sanitize_email(self::value('email'));
         $login=self::value('login');
         $password=self::value('password'); $role=self::value('role');
