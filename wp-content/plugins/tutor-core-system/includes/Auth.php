@@ -93,7 +93,7 @@ final class Auth {
     public static function registerForm(): string {
         if (is_user_logged_in()) return '<p>Вы уже авторизованы.</p>';
         return self::notice().'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('register').
-            '<p><label>Имя <input name="name" required maxlength="100" autocomplete="name"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 12 символов) <input type="password" name="password" minlength="12" maxlength="128" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
+            '<p><label>Имя <input name="name" required maxlength="100" autocomplete="name"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
     }
 
     public static function login(): void {
@@ -112,7 +112,7 @@ final class Auth {
         if (!self::limit('register',5)) self::go('/register/','limited');
         $email=sanitize_email(self::value('email')); $name=sanitize_text_field(self::value('name'));
         $password=self::value('password'); $role=self::value('role');
-        if (!is_email($email) || !$name || strlen($name)>300 || strlen($password)<12 || strlen($password)>128 || !in_array($role,['student','tutor'],true)) self::go('/register/','invalid');
+        if (!is_email($email) || !$name || strlen($name)>300 || mb_strlen($password, 'UTF-8')<1 || mb_strlen($password, 'UTF-8')>6 || !in_array($role,['student','tutor'],true)) self::go('/register/','invalid');
         if (email_exists($email)) self::go('/register/','registered');
         $id=wp_insert_user(['user_login'=>'tcs_'.bin2hex(random_bytes(12)),'user_email'=>$email,'user_pass'=>$password,'display_name'=>$name,'role'=>'tcs_'.$role]);
         if (is_wp_error($id)) self::go('/register/','invalid');
