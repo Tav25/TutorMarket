@@ -2,12 +2,37 @@
 namespace TutorMarket;
 defined('ABSPATH') || exit;
 
-/** Explicit owner-only fixture import. Never runs automatically on ordinary requests. */
+/** One-time coursework dataset installation; maintenance tools remain owner-only. */
 final class DemoData {
     public const OPTION='tcs_demo_dataset_v1';
     public const TAG='tm-demo-v1';
     public static function hooks(): void {
         add_action('wp_ajax_tcs_demo_data',[self::class,'handle']);
+        add_action('init',[self::class,'installCoursework'],50);
+    }
+    /** One-time installation for the coursework, on the next administrator visit. */
+    public static function installCoursework(): void {
+        if (!AdminPanel::allowed() || get_option('tcs_coursework_installed_v1')) return;
+        $last=(int)get_option('tcs_coursework_attempt_v1');
+        if ($last && time()-$last<60) return;
+        update_option('tcs_coursework_attempt_v1',time(),false);
+        try {
+            self::seed(get_current_user_id(),'123456');
+            $batch=get_option(self::OPTION);
+            foreach (($batch['profiles']??[]) as $id) {
+                if (get_post_meta($id,'_tcs_demo_batch',true)!==self::TAG) continue;
+                $post=get_post($id);
+                $suffix="\n\nДемонстрационная анкета: данные вымышлены.";
+                if ($post && str_ends_with($post->post_content,$suffix)) {
+                    $result=wp_update_post(wp_slash(['ID'=>$id,'post_content'=>substr($post->post_content,0,-strlen($suffix))]),true);
+                    if (is_wp_error($result)) throw new \RuntimeException('Не удалось обновить текст анкеты.');
+                }
+            }
+            update_option('tcs_coursework_installed_v1',1,false);
+            delete_option('tcs_coursework_error_v1');
+        } catch (\Throwable $e) {
+            update_option('tcs_coursework_error_v1',$e instanceof \RuntimeException?$e->getMessage():'Не удалось заполнить сайт. Обновите страницу через минуту.',false);
+        }
     }
     public static function handle(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !current_user_can('manage_options') || !check_ajax_referer('tcs_demo_data','nonce',false)) wp_send_json_error(['message'=>'Доступно только владельцу сайта. Обновите страницу.'],403);
@@ -101,6 +126,9 @@ final class DemoData {
     }
     public static function create(): array {
         if(!current_user_can('manage_options')) throw new \RuntimeException('Только владелец сайта может создать демоданные.');
+        return self::seed(get_current_user_id());
+    }
+    private static function seed(int $actor,?string $password=null): array {
         $lock=self::lock();$users=[];$posts=[];$terms=[];$userObjects=[];
         if(function_exists('set_time_limit')) @set_time_limit(180);
         try {
@@ -109,7 +137,7 @@ final class DemoData {
             if(is_array($existing)) return ['message'=>'Демонабор уже создан. Повторных пользователей и операций не добавлено.','summary'=>$existing['summary']];
             self::preflight();$plan=self::plan(Database::now());
             foreach(array_merge($plan['students'],$plan['tutors']) as $row) if(username_exists($row['login']) || email_exists($row['login'].'@example.invalid')) throw new \RuntimeException('Есть совпадение с существующим демологином. Ничего не изменено.');
-            $password=wp_generate_password(6,false);$actor=get_current_user_id();
+            $password??=wp_generate_password(6,false);
             $manifest=Database::transaction(static function() use ($plan,$password,$actor,&$users,&$posts,&$terms,&$userObjects) {
                 global $wpdb;
                 $ids=['students'=>[],'tutors'=>[]];$manifest=['users'=>[],'profiles'=>[],'bookings'=>[],'slots'=>[],'journal'=>[],'created_at'=>$plan['now']];
@@ -126,7 +154,7 @@ final class DemoData {
                     if(!$term) $term=wp_insert_term($row['subject'],'tutor_subject');
                     if(is_wp_error($term)) throw new \RuntimeException('Не удалось подготовить предметы.');
                     $terms[]=(int)$term['term_id'];
-                    $id=wp_insert_post(['post_type'=>'tutor_profile','post_status'=>'publish','post_author'=>$ids['tutors'][$i],'post_title'=>$row['name'],'post_content'=>$row['description']."\n\nДемонстрационная анкета: данные вымышлены.",'post_date_gmt'=>$plan['registered_at'],'post_date'=>get_date_from_gmt($plan['registered_at'])],true);
+                    $id=wp_insert_post(['post_type'=>'tutor_profile','post_status'=>'publish','post_author'=>$ids['tutors'][$i],'post_title'=>$row['name'],'post_content'=>$row['description'],'post_date_gmt'=>$plan['registered_at'],'post_date'=>get_date_from_gmt($plan['registered_at'])],true);
                     if(is_wp_error($id)) throw new \RuntimeException('Не удалось создать анкету.');
                     $posts[]=$id;$manifest['profiles'][]=$id;
                     foreach(['_tcs_rate'=>$row['rate'],'_tcs_education'=>$row['education'],'_tcs_experience'=>(string)$row['experience'],'_tcs_demo_batch'=>self::TAG] as $key=>$value) {update_post_meta($id,$key,$value);if((string)get_post_meta($id,$key,true)!==$value) throw new \RuntimeException('Не удалось заполнить анкету.');}

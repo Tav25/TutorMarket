@@ -4,13 +4,14 @@ define('ABSPATH','/');
 class WP_Error {}
 class JsonResult extends \Exception {function __construct(public bool $success,public array $data,public int $status=200){}}
 $GLOBALS['owner']=true;$GLOBALS['nonce']=true;$GLOBALS['options']=[];$GLOBALS['users']=[];$GLOBALS['usermeta']=[];$GLOBALS['posts']=[];$GLOBALS['postmeta']=[];$GLOBALS['terms']=[];$GLOBALS['next_user']=10;$GLOBALS['next_post']=100;$GLOBALS['next_term']=1;
-function current_user_can($cap){return $GLOBALS['owner'];}function get_current_user_id(){return 1;}
+function current_user_can($cap){return $GLOBALS['owner']||($cap==='tcs_manage'&&!empty($GLOBALS['manager']));}function get_current_user_id(){return 1;}
 function is_multisite(){return false;}function get_option($key){return $GLOBALS['options'][$key]??false;}function update_option($k,$v,$autoload=false){$GLOBALS['options'][$k]=$v;return true;}function delete_option($k){unset($GLOBALS['options'][$k]);}
 function username_exists($login){foreach($GLOBALS['users'] as $id=>$row)if($row['user_login']===$login)return $id;return false;}
 function email_exists($email){foreach($GLOBALS['users'] as $id=>$row)if($row['user_email']===$email)return $id;return false;}
 function wp_generate_password($length,$special){return 'abc123';}function wp_insert_user($row){$id=$GLOBALS['next_user']++;$GLOBALS['users'][$id]=$row;return $id;}
 function get_userdata($id){return isset($GLOBALS['users'][$id])?(object)($GLOBALS['users'][$id]+['ID'=>$id]):false;}function user_can($user,$cap){return !empty($user->staff);}
 function update_user_meta($id,$key,$value){$GLOBALS['usermeta'][$id][$key]=$value;}function get_user_meta($id,$key,$single){return $GLOBALS['usermeta'][$id][$key]??'';}
+function get_post($id){return isset($GLOBALS['posts'][$id])?(object)($GLOBALS['posts'][$id]+['ID'=>$id]):null;}function wp_update_post($row,$error){$id=$row['ID'];$GLOBALS['posts'][$id]=array_merge($GLOBALS['posts'][$id],$row);return $id;}function wp_slash($value){return $value;}
 function wp_insert_post($row,$error){$id=$GLOBALS['next_post']++;$GLOBALS['posts'][$id]=$row;return $id;}function update_post_meta($id,$key,$value){$GLOBALS['postmeta'][$id][$key]=$value;}function get_post_meta($id,$key,$single){return $GLOBALS['postmeta'][$id][$key]??'';}
 function term_exists($name,$taxonomy){return isset($GLOBALS['terms'][$name])?['term_id'=>$GLOBALS['terms'][$name]]:false;}function wp_insert_term($name,$taxonomy){$GLOBALS['terms'][$name]=$GLOBALS['next_term']++;return ['term_id'=>$GLOBALS['terms'][$name]];}
 function wp_set_object_terms($id,$terms,$taxonomy){return $terms;}function get_date_from_gmt($value){return $value;}function get_terms($args){return array_values($GLOBALS['terms']);}function wp_update_term_count_now($ids,$taxonomy){}
@@ -36,7 +37,7 @@ class DemoDB {
  }
 }
 $GLOBALS['wpdb']=new DemoDB;
-require __DIR__.'/../includes/Database.php';require __DIR__.'/../includes/Wallet.php';require __DIR__.'/../includes/DemoData.php';
+require __DIR__.'/../includes/Database.php';require __DIR__.'/../includes/Wallet.php';require __DIR__.'/../includes/DemoData.php';require_once __DIR__.'/../includes/AdminPanel.php';
 function check($pass,$message){if(!$pass)throw new \RuntimeException('FAIL: '.$message);static $seen=[];if(!isset($seen[$message]))echo 'PASS: '.$message."\n";$seen[$message]=1;}
 function rejects($fn,$message){try{$fn();}catch(\RuntimeException $e){echo 'PASS: '.$message."\n";return;}throw new \RuntimeException('FAIL: '.$message);}
 }
@@ -71,6 +72,15 @@ DemoData::create();check(count($GLOBALS['users'])===63,'recreate after cleanup w
 $GLOBALS['nonce']=false;$_SERVER['REQUEST_METHOD']='POST';try{DemoData::handle();throw new \RuntimeException('FAIL nonce');}catch(JsonResult $r){check(!$r->success&&$r->status===403,'endpoint rejects invalid nonce');}
 $GLOBALS['nonce']=true;$GLOBALS['owner']=false;try{DemoData::handle();throw new \RuntimeException('FAIL access');}catch(JsonResult $r){check(!$r->success&&$r->status===403,'endpoint rejects non-owner');}check(DemoData::page()==='<p>Нет доступа.</p>','demo UI hidden from ordinary managers');$GLOBALS['owner']=true;check(str_contains(DemoData::page(),'DELETE DEMO'),'owner sees guarded cleanup');
 echo 'SUMMARY '.json_encode(get_option(DemoData::OPTION)['summary'],JSON_UNESCAPED_UNICODE)."\n";
-if(getenv('TCS_PREVIEW_DIR')) {require __DIR__.'/../includes/AdminPanel.php';$styles=(new \ReflectionMethod(\TutorMarket\AdminPanel::class,'styles'))->invoke(null);file_put_contents(getenv('TCS_PREVIEW_DIR').'/demo-filled.html','<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'.$styles.'</style><main class="tm-content">'.DemoData::page().'</main></html>');}
+if(getenv('TCS_PREVIEW_DIR')) {require_once __DIR__.'/../includes/AdminPanel.php';$styles=(new \ReflectionMethod(\TutorMarket\AdminPanel::class,'styles'))->invoke(null);file_put_contents(getenv('TCS_PREVIEW_DIR').'/demo-filled.html','<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'.$styles.'</style><main class="tm-content">'.DemoData::page().'</main></html>');}
+
+$batch=get_option(DemoData::OPTION);$profile=$batch['profiles'][0];$GLOBALS['posts'][$profile]['post_content'].="\n\nДемонстрационная анкета: данные вымышлены.";
+$GLOBALS['owner']=false;$GLOBALS['manager']=false;DemoData::installCoursework();check(!get_option('tcs_coursework_installed_v1'),'ordinary visitor cannot trigger installation');
+$GLOBALS['manager']=true;DemoData::installCoursework();check(get_option('tcs_coursework_installed_v1')===1,'marketplace manager automatically installs coursework');check(!str_contains($GLOBALS['posts'][$profile]['post_content'],'Демонстрационная анкета'),'legacy public label removed');check(count($GLOBALS['users'])===63,'existing dataset reused without duplicates');
+$GLOBALS['owner']=true;DemoData::remove();DemoData::installCoursework();check(count($GLOBALS['users'])===1,'intentional cleanup is not undone by auto installer');
+delete_option('tcs_coursework_installed_v1');delete_option('tcs_coursework_attempt_v1');$GLOBALS['owner']=false;
+$GLOBALS['wpdb']->writes=0;$GLOBALS['wpdb']->failAt=1;DemoData::installCoursework();check(!get_option('tcs_coursework_installed_v1')&&get_option('tcs_coursework_error_v1'),'automatic failure is visible and not marked complete');check(count($GLOBALS['users'])===1,'automatic failure rolls back');$writes=$GLOBALS['wpdb']->writes;DemoData::installCoursework();check($writes===$GLOBALS['wpdb']->writes,'failed automatic import throttled');
+$GLOBALS['wpdb']->failAt=0;update_option('tcs_coursework_attempt_v1',time()-61);DemoData::installCoursework();check(get_option('tcs_coursework_installed_v1')===1&&!get_option('tcs_coursework_error_v1'),'automatic retry succeeds and clears error');check(count($GLOBALS['users'])===63,'automatic manager visit creates full site history');$batch=get_option(DemoData::OPTION);foreach($batch['users'] as $id)check($GLOBALS['users'][$id]['user_pass']==='123456','automatic coursework account password');foreach($batch['profiles'] as $id)check(!str_contains($GLOBALS['posts'][$id]['post_content'],'Демонстрационная анкета'),'normal published profile without fixture label');
+DemoData::installCoursework();check(count($GLOBALS['users'])===63,'automatic repeat creates no duplicates');
 
 }
