@@ -9,6 +9,10 @@ final class Core {
             Auth::roles();
             Profiles::register();
             self::pages();
+            // Fresh local installs need working pretty links for the built-in pages.
+            if (wp_get_environment_type() === 'local' && !get_option('permalink_structure')) {
+                update_option('permalink_structure', '/%postname%/');
+            }
             flush_rewrite_rules(false);
         } catch (\Throwable $e) {
             wp_die(esc_html('TutorMarket: установка не завершена. Проверьте конфигурацию БД.'), '', ['back_link'=>true]);
