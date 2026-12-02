@@ -259,9 +259,10 @@ HTML;
         $out.='</select></label> <label>Цена до <input name="max_price" type="number" min="0" step="0.01" value="'.esc_attr($max).'"></label> <button>Найти</button></form>';
         $q=new \WP_Query($args);
         if(!$q->posts)$out.='<p>Нет подходящих репетиторов.</p>';
+        $ratings=Ratings::summaries(array_map(static fn($post)=>(int)$post->post_author,$q->posts));
         foreach($q->posts as $post) {
             $rate=get_post_meta($post->ID,'_tcs_rate',true);
-            $out.='<article><h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p>'.esc_html($rate).' BYN / час</p><p>'.esc_html(wp_trim_words($post->post_content,30)).'</p></article>';
+            $out.='<article><h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p>'.esc_html($rate).' BYN / час</p>'.Ratings::summary($ratings[(int)$post->post_author]??null).'<p>'.esc_html(wp_trim_words($post->post_content,30)).'</p></article>';
         }
         if($q->max_num_pages>1)$out.=(string)paginate_links(['base'=>add_query_arg('tcs_page','%#%'),'format'=>'','current'=>$page,'total'=>$q->max_num_pages]);
         return $out;

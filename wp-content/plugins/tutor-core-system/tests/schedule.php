@@ -37,6 +37,18 @@ class FakeDB {
   }
   return isset($this->slots[$a[0]])?clone $this->slots[$a[0]]:null;
  }
+ function get_results($key) {
+  [$sql,$a]=$this->args[$key];
+  if(!str_contains($sql,'AVG(tutor_rating)')) throw new \Exception('Unsupported result query');
+  $groups=[];
+  foreach($this->bookings as $row) {
+   if($row->booking_status!=='completed'||!in_array($row->tutor_id,$a,true)||$row->tutor_rating===null||$row->tutor_rating<1||$row->tutor_rating>5) continue;
+   $groups[$row->tutor_id][]=$row->tutor_rating;
+  }
+  $results=[];
+  foreach($groups as $id=>$votes)$results[]=(object)['tutor_id'=>$id,'average'=>array_sum($votes)/count($votes),'votes'=>count($votes)];
+  return $results;
+ }
  function query($key) {
   [$sql,$a]=$this->args[$key];
   if(str_starts_with($sql,'UPDATE wallets')) {$this->wallets[$a[2]]=$a[0];return 1;}
@@ -47,7 +59,13 @@ class FakeDB {
    return 1;
   }
   if(str_starts_with($sql,'INSERT INTO slots')) {$id=count($this->slots)+1;$this->slots[$id]=(object)['id'=>$id,'tutor_id'=>$a[0],'start_at'=>$a[1],'end_at'=>$a[2],'status'=>'free'];return 1;}
-  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'held','package_id'=>null,'total_price_byn'=>$a[5],'tutor_confirmed_at'=>null,'student_confirmed_at'=>null];return 1;}
+  if(str_starts_with($sql,'INSERT INTO bookings')) {$id=count($this->bookings)+1;$this->insert_id=$id;$this->bookings[$id]=(object)['id'=>$id,'student_id'=>$a[0],'tutor_id'=>$a[1],'start_at'=>$a[2],'end_at'=>$a[3],'request_id'=>$a[6],'request_hash'=>$a[7],'booking_status'=>'scheduled','payment_status'=>'held','package_id'=>null,'total_price_byn'=>$a[5],'tutor_confirmed_at'=>null,'student_confirmed_at'=>null,'tutor_rating'=>null,'student_rating'=>null];return 1;}
+  if(str_contains($sql,'SET tutor_rating=') || str_contains($sql,'SET student_rating=')) {
+   $column=str_contains($sql,'SET tutor_rating=')?'tutor_rating':'student_rating';
+   $row=$this->bookings[$a[2]];
+   if($row->booking_status!=='completed' || $row->$column!==null) return 0;
+   $row->$column=$a[0];return 1;
+  }
   if(str_starts_with($sql,'UPDATE bookings')) {
    if(str_contains($sql,"booking_status='cancelled'")) {$row=$this->bookings[$a[3]];$row->booking_status='cancelled';$row->payment_status=$a[0];$row->cancel_reason=$a[1];return 1;}
    $row=$this->bookings[$a[4]];$column=str_contains($sql,'SET tutor_confirmed_at')?'tutor_confirmed_at':'student_confirmed_at';$row->$column=$a[0];$row->booking_status=$a[1];$row->payment_status=$a[2];return 1;
@@ -75,6 +93,7 @@ class Database {
 }
 namespace {
 require __DIR__.'/../includes/Wallet.php';
+require __DIR__.'/../includes/Ratings.php';
 require __DIR__.'/../includes/Schedule.php';
 function check($condition,$name) {if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
 function request($user,$op,$data=[]) {$GLOBALS['user']=$user;$_SERVER['REQUEST_METHOD']='POST';$_POST=['op'=>$op]+$data;try{\TutorMarket\Schedule::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'locks released');return $r;}}
@@ -198,4 +217,51 @@ $r=topupRequest(20,'10000.01',$key);check(!$r->success,'topup limit enforced');
 $r=topupRequest(20,'12.30',$key);check($r->success&&$db->wallets[20]==='179.60','topup endpoint credits authenticated student');
 $r=topupRequest(20,'12.30',$key);check($r->success&&$db->wallets[20]==='179.60','topup endpoint retry idempotent');
 $r=topupRequest(20,'12.31',$key);check(!$r->success&&$db->wallets[20]==='179.60','topup endpoint prevents changed retry');
+}
+
+namespace {
+use TutorMarket\Ratings;
+$r=request(21,'rate',['booking'=>'2','rating'=>'5']);check(!$r->success,'stranger cannot rate lesson');
+$r=request(20,'rate',['booking'=>'999','rating'=>'5']);check(!$r->success,'nonexistent lesson rejected');
+$r=request(20,'rate',['booking'=>'1','rating'=>'5']);check(!$r->success,'cancelled lesson cannot be rated');
+foreach(['0','6','3.5','-1','05','bad',''] as $value) {
+ $r=request(20,'rate',['booking'=>'2','rating'=>$value]);check(!$r->success,'invalid rating rejected: '.$value);
+}
+$db->bookings[2]->booking_status='scheduled';
+$r=request(20,'rate',['booking'=>'2','rating'=>'5']);check(!$r->success,'uncompleted lesson cannot be rated');
+$db->bookings[2]->booking_status='completed';
+$end=$db->bookings[2]->end_at;$db->bookings[2]->end_at=gmdate('Y-m-d H:i:s',time()+3600);
+$r=request(20,'rate',['booking'=>'2','rating'=>'5']);check(!$r->success,'future lesson cannot be rated');
+$db->bookings[2]->end_at=$end;
+$confirmed=$db->bookings[2]->tutor_confirmed_at;$db->bookings[2]->tutor_confirmed_at=null;
+$r=request(20,'rate',['booking'=>'2','rating'=>'5']);check(!$r->success,'both confirmations required');
+$db->bookings[2]->tutor_confirmed_at=$confirmed;
+$balances=$db->wallets;$entries=count($db->entries);
+$r=request(20,'rate',['booking'=>'2','rating'=>'5']);check($r->success&&$db->bookings[2]->tutor_rating===5,'student rates tutor');
+$r=request(20,'rate',['booking'=>'2','rating'=>'1']);check(!$r->success&&$db->bookings[2]->tutor_rating===5,'student cannot change saved rating');
+$r=request(10,'rate',['booking'=>'2','rating'=>'4']);check($r->success&&$db->bookings[2]->student_rating===4,'tutor rates student independently');
+$r=request(10,'rate',['booking'=>'2','rating'=>'3']);check(!$r->success&&$db->bookings[2]->student_rating===4,'tutor cannot change saved rating');
+$r=request(21,'rate',['booking'=>(string)$id,'rating'=>'3']);check($r->success,'another completed lesson can be rated');
+$db->bookings[1]->tutor_rating=1; // Even corrupt cancelled scores must not affect public average.
+$summary=Ratings::summaries([10,10,999]);
+check(count($summary)===1&&$summary[10]['average']===4.0&&$summary[10]['votes']===2,'public average uses only completed tutor ratings');
+check(Ratings::summaries([])===[],'empty catalog has no rating queries');
+check($db->wallets===$balances&&count($db->entries)===$entries,'ratings never modify wallet or financial journal');
+}
+
+namespace {
+function esc_html($s) {return htmlspecialchars((string)$s,ENT_QUOTES);}
+function esc_attr($s) {return esc_html($s);}
+function esc_url($s) {return esc_html($s);}
+function wp_make_link_relative($s) {return $s;}
+function admin_url($s) {return '/wp-admin/'.$s;}
+function wp_nonce_field(...$args) {return '<input name="nonce" value="test">';}
+$row=clone $db->bookings[2];$row->tutor_rating=null;$row->student_rating=null;
+$html=\TutorMarket\Ratings::form($row,false);
+check(str_contains($html,'name="op" value="rate"')&&str_contains($html,'name="rating" required')&&str_contains($html,'value="5"'),'rating form offers five scores using schedule AJAX');
+$row->tutor_rating=5;
+$html=\TutorMarket\Ratings::form($row,false);
+check(!str_contains($html,'<form')&&str_contains($html,'5 из 5'),'saved score replaces form');
+check(str_contains(\TutorMarket\Ratings::summary(['average'=>4.0,'votes'=>2]),'4,0 из 5'),'rating summary displays average');
+check(str_contains(\TutorMarket\Ratings::summary(null),'пока нет оценок'),'no votes is not displayed as zero');
 }

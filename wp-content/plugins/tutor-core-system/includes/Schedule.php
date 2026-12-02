@@ -13,7 +13,8 @@ final class Schedule {
         add_filter('the_content',static function($content) {
             if (!is_singular('tutor_profile') || !in_the_loop() || !is_main_query()) return $content;
             $post=get_post();
-            return $content.self::available((int)$post->post_author).self::script();
+            $ratings=Ratings::summaries([(int)$post->post_author]);
+            return $content.Ratings::summary($ratings[(int)$post->post_author]??null).self::available((int)$post->post_author).self::script();
         });
     }
 
@@ -94,6 +95,7 @@ final class Schedule {
                     $out.='<p>Подтверждение проведения станет доступно после '.esc_html(self::label($row->end_at)).'.</p>';
                 }
             }
+            if ($row->booking_status==='completed') $out.=Ratings::form($row,$tutor);
             $out.='</article>';
         }
         return $out.'</section>'.self::script();
@@ -124,9 +126,9 @@ final class Schedule {
         $s=Database::table('slots'); $b=Database::table('bookings');
         $locks=[];
         try {
-            if (!in_array($op,['add','delete','book','cancel','confirm'],true)) throw new \RuntimeException('Неизвестное действие.');
+            if (!in_array($op,['add','delete','book','cancel','confirm','rate'],true)) throw new \RuntimeException('Неизвестное действие.');
             $student=$user;
-            if (in_array($op,['cancel','confirm'],true)) {
+            if (in_array($op,['cancel','confirm','rate'],true)) {
                 $booking=$wpdb->get_row($wpdb->prepare("SELECT * FROM $b WHERE id=%d",absint(Auth::value('booking'))));
                 if (!$booking || ((int)$booking->tutor_id!==$user && (int)$booking->student_id!==$user)) throw new \RuntimeException('Это занятие вам недоступно.');
                 if (!Auth::role($user,(int)$booking->tutor_id===$user?'tutor':'student')) throw new \RuntimeException('Нет доступа к занятию.');
@@ -143,7 +145,7 @@ final class Schedule {
             }
             // Serialize all schedule changes for a tutor, and competing bookings by a student.
             $keys=['tutor:'.$tutor];
-            if (in_array($op,['book','cancel','confirm'],true)) $keys[]='student:'.$student;
+            if (in_array($op,['book','cancel','confirm','rate'],true)) $keys[]='student:'.$student;
             foreach ($keys as $key) {
                 $lock='tcs_schedule_'.md5($wpdb->prefix.'|'.$key);
                 if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) throw new \RuntimeException('Расписание сейчас обновляется. Повторите попытку.');
@@ -151,7 +153,7 @@ final class Schedule {
             }
             Database::transaction(static function() use ($wpdb,$op,$user,$tutor,$s,$b) {
                 $now=Database::now();
-                if (in_array($op,['cancel','confirm'],true)) {
+                if (in_array($op,['cancel','confirm','rate'],true)) {
                     self::changeBooking($op,$user,$now);
                     return;
                 }
@@ -193,7 +195,7 @@ final class Schedule {
                 Wallet::hold($user,$id,(string)$rate);
                 if (Database::query($wpdb->prepare("UPDATE $s SET status='booked',booking_id=%d WHERE id=%d AND status='free'",$id,$slot->id))!==1) throw new \RuntimeException('Этот час уже занят.');
             });
-            $message=match($op) {'add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.','cancel'=>'Занятие отменено.','confirm'=>'Подтверждение проведения сохранено.',default=>'Вы записаны на занятие. Оно появилось в вашем кабинете.'};
+            $message=match($op) {'add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.','cancel'=>'Занятие отменено.','confirm'=>'Подтверждение проведения сохранено.','rate'=>'Оценка сохранена.',default=>'Вы записаны на занятие. Оно появилось в вашем кабинете.'};
         } catch (\Throwable $e) {
             // Return business errors to the form; keep database internals out of the UI.
             $message=$e instanceof \RuntimeException && $e->getMessage()!=='Database operation failed'
@@ -212,6 +214,7 @@ final class Schedule {
         $b=Database::table('bookings'); $s=Database::table('slots');
         $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM $b WHERE id=%d FOR UPDATE",absint(Auth::value('booking'))));
         if (!$row || ((int)$row->student_id!==$user && (int)$row->tutor_id!==$user)) throw new \RuntimeException('Это занятие вам недоступно.');
+        if ($op==='rate') {Ratings::save($row,$user);return;}
         $tutor=(int)$row->tutor_id===$user;
         // Repeated clicks are safe, but a terminal state cannot be changed to another one.
         if (($op==='cancel' && $row->booking_status==='cancelled') || ($op==='confirm' && $row->booking_status==='completed')) return;
