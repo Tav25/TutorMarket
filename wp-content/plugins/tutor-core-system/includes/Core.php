@@ -34,6 +34,7 @@ final class Core {
         add_action('init', [Profiles::class,'register']);
         Auth::hooks();
         Profiles::hooks();
+        Schedule::hooks();
         add_shortcode('tcs_dashboard', [self::class,'dashboard']);
         add_action('admin_menu', [self::class,'adminMenu']);
         add_action('phpmailer_init', static function($mailer) {
@@ -82,6 +83,7 @@ final class Core {
         $out='<p>Вы вошли как '.esc_html(Auth::role($id,'tutor')?'репетитор':'ученик').'.</p>';
         $out.='<p>Баланс (демо): '.esc_html($balance ?? '—').' BYN</p>';
         if (Auth::role($id,'tutor')) $out.=Profiles::editForm();
+        $out.=Schedule::dashboard($id);
         $out.='<p><a href="'.esc_url(home_url('/tutors/')).'">Каталог</a> | <a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></p>';
         return $out.'<small>TutorMarket '.esc_html(VERSION).'</small>';
     }
