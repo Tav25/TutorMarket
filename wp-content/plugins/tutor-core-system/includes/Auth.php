@@ -14,13 +14,14 @@ final class Auth {
         $u=get_userdata($id);
         return $u && in_array('tcs_'.$role,(array)$u->roles,true);
     }
-    public static function verified(int $id): bool { return (bool)get_user_meta($id,'_tcs_verified',true); }
+    // Email confirmation is not required in the coursework registration flow.
+    public static function verified(int $id): bool { return (bool)get_userdata($id); }
 
     public static function hooks(): void {
         add_shortcode('tcs_login',[self::class,'loginForm']);
         add_shortcode('tcs_register',[self::class,'registerForm']);
         add_action('init',[self::class,'guestCookie'],1);
-        foreach (['login','register','verify','resend'] as $action) {
+        foreach (['login','register'] as $action) {
             add_action('admin_post_nopriv_tcs_'.$action,[self::class,$action]);
             add_action('admin_post_tcs_'.$action,[self::class,$action]);
         }
@@ -71,7 +72,7 @@ final class Auth {
     }
 
     private static function notice(): string {
-        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','registered'=>'Аккаунт создан. Проверьте почту.','verified'=>'Email подтверждён. Войдите в аккаунт.','expired'=>'Ссылка недействительна или истекла.','sent'=>'Если аккаунт существует, письмо будет отправлено.','limited'=>'Слишком много попыток. Попробуйте позже.'];
+        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','exists'=>'Этот логин или email уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
         $key=isset($_GET['tcs_msg']) && is_string($_GET['tcs_msg'])?sanitize_key($_GET['tcs_msg']):'';
         return isset($messages[$key])?'<p role="status">'.esc_html($messages[$key]).'</p>':'';
     }
@@ -93,7 +94,7 @@ final class Auth {
     public static function registerForm(): string {
         if (is_user_logged_in()) return '<p>Вы уже авторизованы.</p>';
         return self::notice().'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('register').
-            '<p><label>Имя <input name="name" required maxlength="100" autocomplete="name"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
+            '<p><label>Логин <input name="login" required maxlength="60" autocomplete="username"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
     }
 
     public static function login(): void {
@@ -110,45 +111,20 @@ final class Auth {
         self::check('register');
         if (is_user_logged_in()) self::go('/dashboard/');
         if (!self::limit('register',5)) self::go('/register/','limited');
-        $email=sanitize_email(self::value('email')); $name=sanitize_text_field(self::value('name'));
+        $email=sanitize_email(self::value('email'));
+        $login=self::value('login');
         $password=self::value('password'); $role=self::value('role');
-        if (!is_email($email) || !$name || strlen($name)>300 || mb_strlen($password, 'UTF-8')<1 || mb_strlen($password, 'UTF-8')>6 || !in_array($role,['student','tutor'],true)) self::go('/register/','invalid');
-        if (email_exists($email)) self::go('/register/','registered');
-        $id=wp_insert_user(['user_login'=>'tcs_'.bin2hex(random_bytes(12)),'user_email'=>$email,'user_pass'=>$password,'display_name'=>$name,'role'=>'tcs_'.$role]);
+        if (!is_email($email) || !$login || strlen($login)>60 || sanitize_user($login,true)!==$login || !validate_username($login) || mb_strlen($password, 'UTF-8')<1 || mb_strlen($password, 'UTF-8')>6 || !in_array($role,['student','tutor'],true)) self::go('/register/','invalid');
+        if (email_exists($email) || username_exists($login)) self::go('/register/','exists');
+        $id=wp_insert_user(['user_login'=>$login,'user_email'=>$email,'user_pass'=>$password,'display_name'=>$login,'role'=>'tcs_'.$role]);
         if (is_wp_error($id)) self::go('/register/','invalid');
-        try { Database::ensureWallet($id); } catch (\Throwable $e) { /* retried on verified dashboard */ }
-        self::sendVerification($id);
-        self::go('/login/','registered');
+        try { Database::ensureWallet($id); } catch (\Throwable $e) { /* retried on dashboard */ }
+        wp_set_current_user($id);
+        wp_set_auth_cookie($id,false,is_ssl());
+        do_action('wp_login',$login,get_userdata($id));
+        self::go('/dashboard/');
     }
 
-    private static function sendVerification(int $id): void {
-        $u=get_userdata($id);
-        if (!$u || self::verified($id)) return;
-        $token=bin2hex(random_bytes(32));
-        update_user_meta($id,'_tcs_verify',['hash'=>hash('sha256',$token),'expires'=>time()+DAY_IN_SECONDS]);
-        $url=add_query_arg(['action'=>'tcs_verify','uid'=>$id,'token'=>$token],admin_url('admin-post.php'));
-        wp_mail($u->user_email,'TutorMarket — подтверждение email',"Подтвердите email по ссылке:\n".$url);
-    }
-
-    public static function verify(): void {
-        $id=isset($_GET['uid']) && is_scalar($_GET['uid'])?absint($_GET['uid']):0;
-        $token=isset($_GET['token']) && is_string($_GET['token'])?wp_unslash($_GET['token']):'';
-        $stored=get_user_meta($id,'_tcs_verify',true);
-        if (!is_array($stored) || !preg_match('/^[a-f0-9]{64}$/D',$token) || $stored['expires']<time() || !hash_equals($stored['hash'],hash('sha256',$token))) self::go('/login/','expired');
-        update_user_meta($id,'_tcs_verified',1);
-        delete_user_meta($id,'_tcs_verify',$stored);
-        self::go('/login/','verified');
-    }
-
-    public static function verificationNotice(): string {
-        return '<p>'.self::notice().'Подтвердите email, чтобы пользоваться кабинетом.</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('resend').'<button>Отправить письмо повторно</button></form><p><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></p>';
-    }
-
-    public static function resend(): void {
-        self::check('resend');
-        if (!is_user_logged_in()) self::go('/login/');
-        if (!self::limit('resend',3)) self::go('/dashboard/','limited');
-        self::sendVerification(get_current_user_id());
-        self::go('/dashboard/','sent');
-    }
+    // Compatibility for callers loaded before this update; no confirmation UI.
+    public static function verificationNotice(): string { return ''; }
 }
