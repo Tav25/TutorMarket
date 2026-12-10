@@ -52,6 +52,8 @@ function get_post_meta($id,$key,...$args){return $GLOBALS['postmeta'][$id][$key]
 function update_post_meta($id,$key,$value){$GLOBALS['postmeta'][$id][$key]=$value;}
 function absint($value){return abs((int)$value);}
 function wp_unslash($v){return $v;}
+function wp_slash($v){return $v;}
+function wp_json_encode($v){return json_encode($v);}
 function sanitize_key($s){return strtolower(preg_replace('/[^a-zA-Z0-9_-]/','',$s));}
 function wp_strip_all_tags($s){return strip_tags($s);}
 function sanitize_text_field($s){return trim(strip_tags($s));}
@@ -110,6 +112,7 @@ require __DIR__.'/../includes/Planner.php';
 require __DIR__.'/../includes/Finance.php';
 require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/DemoData.php';
+require __DIR__.'/../includes/AdminHistory.php';
 require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 function check($condition,$name){if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}

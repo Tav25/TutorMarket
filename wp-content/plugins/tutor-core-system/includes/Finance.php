@@ -194,6 +194,11 @@ final class Finance {
                 self::settle($row,$decision==='refund',$prefix,$reason);
                 Database::query($wpdb->prepare("UPDATE $b SET resolved_by=%d,resolved_at=%s,cancel_reason=%s WHERE id=%d",get_current_user_id(),$now,sanitize_textarea_field($reason),$id));
             }
+            if(class_exists(AdminHistory::class)) {
+                $destination=$reverse?$to:($decision==='complete'?'wallet:'.$row->tutor_id:($row->package_id?'package:'.$row->package_id:'wallet:'.$row->student_id));
+                $logData=$row->payment_status==='unpaid'?['amount'=>'0.00','payment_status'=>'unpaid','reason_before'=>(string)($row->cancel_reason??'')]:['amount'=>Wallet::money((int)$row->price_cents),'from'=>$reverse?'wallet:'.$row->tutor_id:'reserve:'.$id,'to'=>$destination,'reason_before'=>(string)($row->cancel_reason??'')];
+                AdminHistory::record($reverse?'reverse':'resolve_'.$decision,'booking',$id,$reason,$logData);
+            }
             return ['status'=>$decision==='complete'&&!$reverse?'completed':'cancelled'];
         });
     }

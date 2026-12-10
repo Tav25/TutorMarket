@@ -2,14 +2,14 @@
 /**
  * Plugin Name: MarleVox Core
  * Description: Functional core of MarleVox.
- * Version: 0.15.0
+ * Version: 0.16.0
  * Requires at least: 6.6
  * Requires PHP: 8.3
  * Text Domain: tutor-core-system
  */
 namespace TutorMarket;
 defined('ABSPATH') || exit;
-const VERSION = '0.15.0';
+const VERSION = '0.16.0';
 const FILE = __FILE__;
 require_once __DIR__ . '/includes/Database.php';
 require_once __DIR__ . '/includes/Finance.php';
@@ -27,6 +27,7 @@ require_once __DIR__ . '/includes/Ratings.php';
 require_once __DIR__ . '/includes/Schedule.php';
 require_once __DIR__ . '/includes/TutorLessons.php';
 require_once __DIR__ . '/includes/Disputes.php';
+require_once __DIR__ . '/includes/AdminHistory.php';
 require_once __DIR__ . '/includes/AdminPanel.php';
 require_once __DIR__ . '/includes/Dashboard.php';
 require_once __DIR__ . '/includes/StudentDashboard.php';
