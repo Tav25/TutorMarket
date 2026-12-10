@@ -59,3 +59,7 @@
 .tm-tutor-workspace .tcs-icon{flex-shrink:0;object-fit:contain;filter:brightness(0) invert(1)}
 .tm-tutor-workspace .tcs-workspace-brand .tcs-icon{width:24px;height:24px}
 .tm-tutor-workspace .tcs-tutor-sidebar nav a[aria-current="page"] .tcs-icon,.tm-tutor-workspace .tcs-workspace-brand .tcs-icon{filter:none}
+
+.tm-tutor-workspace .tcs-tutor-content>section>.tcs-stats{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.tm-tutor-workspace .mv-dashboard-empty{padding:24px 0}
+@media(max-width:760px){.tm-tutor-workspace .mv-lesson-filters a{flex:1 0 auto;text-align:center}.tm-tutor-workspace .tcs-tutor-content>section>.tcs-stats{grid-template-columns:minmax(0,1fr)}}

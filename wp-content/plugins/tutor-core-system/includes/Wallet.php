@@ -78,30 +78,39 @@ final class Wallet {
     }
 
     public static function dashboard(int $user): string {
-        global $wpdb;
-        $w=Database::table('wallets'); $b=Database::table('bookings'); $j=Database::table('wallet_transactions');
-        $balance=$wpdb->get_var($wpdb->prepare("SELECT balance_byn FROM $w WHERE user_id=%d",$user));
-        $student=Auth::role($user,'student');
-        $column=$student?'student_id':'tutor_id';
-        $held=$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(total_price_byn),0) FROM $b WHERE $column=%d AND payment_status='held'",$user));
-        $out='<section><h2>Демокошелёк</h2><p>Учебные средства. Реальные платежи не выполняются.</p><p>Доступно: <strong>'.esc_html($balance??'0.00').' BYN</strong></p><p>'
-            .($student?'Зарезервировано на занятия: ':'Ожидает подтверждения занятий: ').esc_html($held??'0.00').' BYN</p>';
+        $student=Auth::role($user,'student');$role=$student?'student':'tutor';
+        if (!Dashboard::allowed($user,$role)) return '<p>Нет доступа к кошельку.</p>';
+        global $wpdb;$j=Database::table('wallet_transactions');$summary=Dashboard::summary($user,$role);
+        $items=[[$student?'Свободно, BYN':'Заработано, BYN',$summary['available'],$student?'Доступно для новых записей':'Начислено за проведённые занятия']];
+        if ($student) $items[]=['В абонементах, BYN',$summary['packages'],'Неиспользованный оплаченный остаток'];
+        $items[]=['В резерве, BYN',$summary['held'],'В том числе спорные: '.$summary['disputed'].' BYN'];
+        $out='<section><h2>'.($student?'Мой кошелёк':'Заработок и ожидаемые начисления').'</h2><p>Учебные средства. Реальные платежи не выполняются.</p>'.Dashboard::stats($items);
         if ($student) $out.='<form class="tcs-wallet" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_wallet"><input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'">'
             .wp_nonce_field('tcs_wallet','nonce',false,false).'<label>Сумма, BYN <input name="amount" type="number" min="0.01" max="10000" step="0.01" value="100" required></label> <button>Пополнить демобаланс</button><p role="status" aria-live="polite"></p></form>';
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $j WHERE user_id=%d ORDER BY id DESC LIMIT 20",$user));
-        $out.='<h3>Последние операции</h3>';
+        $type=isset($_GET['operation_type'])&&is_string($_GET['operation_type'])?sanitize_key($_GET['operation_type']):'';
+        $types=[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','refund'=>'Возвраты','release'=>'Начисления'];
+        if (!isset($types[$type])) $type='';
+        $page=isset($_GET['operation_page'])&&is_scalar($_GET['operation_page'])?max(1,min(100000,absint($_GET['operation_page']))):1;
+        $where=$wpdb->prepare('user_id=%d',$user);
+        if ($type!=='') $where.=$wpdb->prepare(' AND entry_type=%s',$type);
+        $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $j WHERE $where");
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $j WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",($page-1)*20));
+        $out.='<h3>История операций</h3><form class="mv-operation-filter" method="get" action="'.esc_url(home_url('/dashboard/')).'"><input type="hidden" name="'.$role.'_tab" value="finance"><label>Операция<select name="operation_type">';
+        foreach ($types as $value=>$label) $out.='<option value="'.esc_attr($value).'" '.selected($type,$value,false).'>'.esc_html($label).'</option>';
+        $out.='</select></label><button>Показать</button></form>';
         if (!$rows) $out.='<p>Операций пока нет.</p>';
         else {
-            $out.='<table><thead><tr><th>Дата (Минск)</th><th>Операция</th><th>Сумма, BYN</th><th>Остаток, BYN</th></tr></thead><tbody>';
+            $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата (Минск)</th><th>Операция</th><th>Сумма, BYN</th><th>Остаток, BYN</th></tr></thead><tbody>';
             foreach ($rows as $row) {
                 $date=(new \DateTimeImmutable($row->created_at,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('Europe/Minsk'))->format('d.m.Y H:i');
                 $label=['topup'=>'Демопополнение','hold'=>'Резерв за занятие','refund'=>'Возврат за занятие','release'=>'Начисление за занятие'][$row->entry_type]??'Операция';
                 if ($row->booking_id) $label.=' №'.(int)$row->booking_id;
                 $out.='<tr><td>'.esc_html($date).'</td><td>'.esc_html($label).'</td><td>'.esc_html($row->delta_byn).'</td><td>'.esc_html($row->balance_after_byn).'</td></tr>';
             }
-            $out.='</tbody></table>';
+            $out.='</tbody></table></div>';
         }
+        if ($total>20) $out.='<nav class="mv-dashboard-pagination" aria-label="Страницы операций">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',Dashboard::link($role,'finance',['operation_type'=>$type,'operation_page'=>999999999])),'format'=>'','current'=>$page,'total'=>(int)ceil($total/20)]).'</nav>';
         return $out.'</section>'.self::script();
     }
 

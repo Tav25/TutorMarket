@@ -42,6 +42,7 @@ final class Schedule {
     }
 
     public static function dashboard(int $user,string $view='all'): string {
+        if ($user!==get_current_user_id() || (!Auth::role($user,'student') && !Auth::role($user,'tutor'))) return '<p>Нет доступа к занятиям.</p>';
         global $wpdb;
         $out='<section><h2>'.($view==='slots'?'Расписание':($view==='lessons'?'Мои занятия':'Расписание и занятия')).'</h2><p>Время: Минск (UTC+3). Продолжительность занятия — 60 минут.</p>';
         $slots=Database::table('slots');
@@ -59,10 +60,26 @@ final class Schedule {
         if ($view==='slots') return $out.'</section>'.self::script();
         $bookings=Database::table('bookings');
         $column=$tutor?'tutor_id':'student_id';
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE $column=%d ORDER BY start_at DESC",$user));
+        $filters=['all'=>'Все','upcoming'=>'Ближайшие','waiting'=>'Ждут подтверждения','completed'=>'Проведённые','cancelled'=>'Отменённые','disputed'=>'Спорные'];
+        $filter=isset($_GET['lesson_filter'])&&is_string($_GET['lesson_filter'])?sanitize_key($_GET['lesson_filter']):'all';
+        if (!isset($filters[$filter])) $filter='all';
+        $page=isset($_GET['lesson_page'])&&is_scalar($_GET['lesson_page'])?max(1,min(100000,absint($_GET['lesson_page']))):1;
+        $now=Database::now();$role=$tutor?'tutor':'student';$mine=$tutor?'tutor_confirmed_at':'student_confirmed_at';
+        $where=$wpdb->prepare("$column=%d",$user);
+        $where.=match($filter){
+            'upcoming'=>$wpdb->prepare(" AND booking_status='scheduled' AND end_at>%s",$now),
+            'waiting'=>$wpdb->prepare(" AND booking_status='scheduled' AND end_at<=%s AND $mine IS NULL",$now),
+            'completed'=>" AND booking_status='completed'",'cancelled'=>" AND booking_status='cancelled'",'disputed'=>" AND booking_status='disputed'",default=>''};
+        $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $bookings WHERE $where");
+        $order=$filter==='upcoming'?'ASC':'DESC';
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE $where ORDER BY start_at $order,id $order LIMIT 20 OFFSET %d",($page-1)*20));
+        $out.='<nav class="mv-lesson-filters" aria-label="Фильтр занятий">';
+        foreach ($filters as $key=>$label) $out.='<a href="'.esc_url(Dashboard::link($role,'lessons',['lesson_filter'=>$key])).'" '.($filter===$key?'aria-current="page"':'').'>'.esc_html($label).'</a>';
+        $out.='</nav><p class="tcs-help">Занятий найдено: '.$total.'</p>';
         if ($view!=='lessons') $out.='<h3>Мои занятия</h3>';
         if (!$rows) $out.='<p>Записей на занятия пока нет.</p>';
         foreach ($rows as $row) {
+            if ((int)($tutor?$row->tutor_id:$row->student_id)!==$user) continue;
             $other=get_userdata((int)($tutor?$row->student_id:$row->tutor_id));
             $out.='<article><p>'.esc_html(self::label($row->start_at)).' — '.esc_html(self::label($row->end_at)).'</p><p>'
                 .esc_html(($tutor?'Ученик: ':'Репетитор: ').($other?$other->display_name:'Аккаунт удалён')).'</p><p>'
@@ -106,6 +123,7 @@ final class Schedule {
             if ($row->booking_status==='completed') $out.=Ratings::form($row,$tutor);
             $out.='</article>';
         }
+        if ($total>20) $out.='<nav class="mv-dashboard-pagination" aria-label="Страницы занятий">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',Dashboard::link($role,'lessons',['lesson_filter'=>$filter,'lesson_page'=>999999999])),'format'=>'','current'=>$page,'total'=>(int)ceil($total/20)]).'</nav>';
         return $out.'</section>'.self::script();
     }
 

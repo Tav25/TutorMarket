@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
-// The student/guest/admin views keep the normal public theme template.
-if (!tm_design_is_tutor_workspace()) {
+// Guests and administrators keep the normal public theme template.
+if (!tm_design_is_workspace()) {
     require __DIR__.'/page.php';
     return;
 }

@@ -84,12 +84,7 @@ final class Core {
         if (!Auth::verified($id)) return Auth::verificationNotice();
         try { Database::ensureWallet($id); } catch (\Throwable $e) { return '<p>Кошелёк временно недоступен.</p>'; }
         if (Auth::role($id,'tutor')) return TutorDashboard::render($id);
-        $out='<p>Вы вошли как '.esc_html(Auth::role($id,'tutor')?'репетитор':'ученик').'.</p>';
-        $out.=Wallet::dashboard($id);
-        if (Auth::role($id,'tutor')) $out.=Profiles::editForm();
-        $out.=Schedule::dashboard($id);
-        $out.='<p><a href="'.esc_url(home_url('/tutors/')).'">Каталог</a> | <a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></p>';
-        return $out.'<small>MarleVox '.esc_html(VERSION).'</small>';
+        return StudentDashboard::render($id);
     }
 
     public static function adminMenu(): void {

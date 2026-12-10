@@ -1,0 +1,62 @@
+<?php
+// Role isolation, financial buckets and cabinet navigation on WordPress fixtures.
+require dirname(__DIR__,3).'/themes/tutor-market-theme/tests/theme.php';
+use TutorMarket\Dashboard;
+use TutorMarket\StudentDashboard;
+use TutorMarket\TutorDashboard;
+use TutorMarket\Schedule;
+use TutorMarket\Wallet;
+
+class CabinetDB extends FakeDB {
+    public int $reads=0;
+    public function get_var($key){
+        $this->reads++;[$sql,$args]=$this->args[$key]??[$key,[]];
+        if (str_contains($sql,'COUNT(*)')) return str_contains($sql,"booking_status='completed'")?'43':'21';
+        if (str_contains($sql,'SELECT balance_byn')) return '100.00';
+        if (str_contains($sql,'SUM(remaining_byn)')) return '76.00';
+        if (str_contains($sql,'SUM(total_price_byn)')) return str_contains($sql,"booking_status='disputed'")?'19.00':'38.00';
+        return parent::get_var($key);
+    }
+    public function get_row($key){$this->reads++;return $GLOBALS['cabinet_next']??null;}
+    public function get_results($key){
+        $this->reads++;[$sql,$args]=$this->args[$key]??[$key,[]];
+        if(str_contains($sql,'FROM packages'))return [(object)['student_id'=>20,'tutor_id'=>10,'remaining_units'=>4,'original_units'=>5,'remaining_byn'=>'76.00']];
+        return parent::get_results($key);
+    }
+}
+$GLOBALS['wpdb']=new CabinetDB;
+$state=serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']]);
+$GLOBALS['actor']=20;$_GET=[];
+$summary=Dashboard::summary(20,'student');
+check($summary===['available'=>'100.00','held'=>'38.00','disputed'=>'19.00','packages'=>'76.00'],'free package and reserved money stay separate; dispute is subset');
+foreach ([0,10,99] as $actor) {
+    $GLOBALS['actor']=$actor;$reads=$GLOBALS['wpdb']->reads;
+    check(str_contains(StudentDashboard::render(20),'Нет доступа'),'foreign role cannot read student cabinet: '.$actor);
+    check(str_contains(Wallet::dashboard(20),'Нет доступа')&&str_contains(Schedule::dashboard(20),'Нет доступа'),'foreign role cannot read standalone money and lessons: '.$actor);
+    check($GLOBALS['wpdb']->reads===$reads,'denied cabinet does not read financial tables: '.$actor);
+}
+$GLOBALS['actor']=20;$_GET=['student_tab'=>'profile','user_id'=>'10'];
+$html=StudentDashboard::render(20);
+check(str_contains($html,'user20@example.invalid')&&!str_contains($html,'user10@example.invalid'),'profile shows signed-in student regardless of requested user id');
+$_GET=['student_tab'=>'packages'];$html=StudentDashboard::render(20);check(str_contains($html,'4 из 5')&&str_contains($html,'76.00 BYN'),'package section shows owned unused paid remainder');
+$_GET=['student_tab'=>'unknown'];check(str_contains(StudentDashboard::render(20),'Следующий шаг к свободной речи'),'unknown student tab falls back to overview');
+$GLOBALS['cabinet_next']=(object)['id'=>88,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','booking_status'=>'scheduled','total_price_byn'=>'19.00'];
+update_user_meta(10,'_tcs_meetings',['google_meet'=>'https://meet.google.com/abc-defg-hij']);
+$html=StudentDashboard::render(20);check(str_contains($html,'https://meet.google.com/abc-defg-hij'),'student next scheduled lesson exposes meeting contact');
+foreach (['cancelled','completed','disputed'] as $status){$GLOBALS['cabinet_next']->booking_status=$status;check(!str_contains(StudentDashboard::render(20),'https://meet.google.com/abc-defg-hij'),'overview hides meeting contact for '.$status);}
+$GLOBALS['cabinet_next']->booking_status='scheduled';
+foreach (['overview','lessons','packages','finance','profile'] as $tab) renderPreview('student-'.$tab,'page-dashboard.php',get_post(3),20,['student_tab'=>$tab]);
+$_GET=['student_tab'=>'lessons','lesson_filter'=>'completed','lesson_page'=>'2'];$html=StudentDashboard::render(20);
+check(str_contains($html,'Страницы занятий')&&str_contains($html,'Проведённые'),'lesson filters and pagination render');
+$queries=$GLOBALS['wpdb']->args;$selected=array_filter($queries,static fn($q)=>str_contains($q[0],"booking_status='completed'")&&str_contains($q[0],'ORDER BY start_at'));
+check((bool)$selected,'status filter is applied to lesson query');
+$_GET=['student_tab'=>'finance','operation_type'=>'refund','operation_page'=>'2'];$html=StudentDashboard::render(20);
+check(str_contains($html,'Страницы операций')&&str_contains($html,'value="student_tab"')===false&&str_contains($html,'name="student_tab" value="finance"'),'operation pagination retains finance route');
+$queries=$GLOBALS['wpdb']->args;check((bool)array_filter($queries,static fn($q)=>str_contains($q[0],'entry_type=%s')&&in_array('refund',$q[1],true)),'operation filter reaches query');
+$GLOBALS['actor']=10;$_GET=[];$summary=Dashboard::summary(10,'tutor');check($summary['packages']==='0.00','tutor has no student package money bucket');
+check(str_contains(TutorDashboard::render(10),'Заработано, BYN'),'tutor overview distinguishes earnings from expected payments');
+foreach (['overview','schedule','lessons','finance','profile'] as $tab)renderPreview('cabinet-tutor-'.$tab,'page-dashboard.php',get_post(3),10,['tutor_tab'=>$tab]);
+// Remove only the contact fixture introduced by this test, then compare persisted state.
+delete_user_meta(10,'_tcs_meetings');
+if (empty($GLOBALS['meta'][10])) unset($GLOBALS['meta'][10]);
+check($state===serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']]),'reading cabinets never mutates profiles or balances');

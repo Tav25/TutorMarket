@@ -1,9 +1,9 @@
 <?php
 // Isolated tests and previews. This script never loads wp-load.php or a live database.
 namespace {
-define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.8.0');
+define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.11.0');
 #[\AllowDynamicProperties] class WP_Post {}
-class WP_User {function __construct(public int $ID,public array $roles,public string $display_name){}}
+class WP_User {public string $user_email;function __construct(public int $ID,public array $roles,public string $display_name){$this->user_email='user'.$ID.'@example.invalid';}}
 class WP_Error {}
 class JsonResult extends \Exception {function __construct(public bool $success,public array $data,public int $status=200){parent::__construct();}}
 $GLOBALS['actor']=0;$GLOBALS['meta']=[];$GLOBALS['postmeta']=[];$GLOBALS['options']=[];$GLOBALS['filters']=[];$GLOBALS['actions']=[];$GLOBALS['posts']=[];$GLOBALS['nextid']=1000;
@@ -15,6 +15,7 @@ for($i=0;$i<3;$i++) {$id=201+$i;fixture($id,'tutor_profile','teacher-'.$id,'Уч
 function add_action($tag,$fn,...$args){$GLOBALS['actions'][$tag][]=$fn;}
 function add_filter($tag,$fn,...$args){$GLOBALS['filters'][$tag][]=$fn;}
 function add_shortcode(...$args){}
+function shortcode_exists($tag){return $tag==='tcs_dashboard';}
 function add_theme_support(...$args){}
 function get_current_user_id(){return $GLOBALS['actor'];}
 function get_userdata($id){return $GLOBALS['users'][(int)$id]??false;}
@@ -75,6 +76,7 @@ function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
 function esc_attr($s){return esc_html($s);}
 function esc_textarea($s){return esc_html($s);}
 function esc_url($s){return esc_html($s);}
+function wp_parse_url($url){return parse_url($url);}
 function wp_strip_all_tags($s){return strip_tags($s);}
 function wp_trim_words($s,$count){return implode(' ',array_slice(preg_split('/\s+/u',$s),0,$count));}
 function selected($a,$b,$echo=false){return (string)$a===(string)$b?'selected':'';}
@@ -98,11 +100,11 @@ function is_main_query(){return true;}
 function in_the_loop(){return true;}
 function language_attributes(){echo 'lang="ru"';}
 function bloginfo($key){echo 'UTF-8';}
-function body_class(){echo 'class="test-preview"';}
+function body_class($class=''){echo 'class="test-preview '.esc_attr($class).'"';}
 function wp_body_open(){}
 function get_theme_file_uri($path){return 'http://theme.test'.$path;}
 function plugins_url($path,$file=''){return 'http://theme.test/plugin/'.$path;}
-function wp_head(){echo '<title>MarleVox — проверка оформления</title><link rel="stylesheet" href="http://theme.test/style.css">';}
+function wp_head(){echo '<title>MarleVox — проверка оформления</title><link rel="stylesheet" href="http://theme.test/style.css">';if(tm_design_is_workspace())echo '<link rel="stylesheet" href="http://theme.test/assets/tutor-workspace.css">';}
 function wp_footer(){echo '<script src="http://theme.test/assets/site.js"></script>';}
 function get_header(){require dirname(__DIR__).'/header.php';}
 function get_footer(){require dirname(__DIR__).'/footer.php';}
@@ -122,7 +124,7 @@ class FakeDB {
  public string $prefix='wp_';public array $args=[];public array $locks=[];
  function prepare($sql,...$a){$key='q'.count($this->args);$this->args[$key]=[$sql,$a];return $key;}
  function get_row($key){return $GLOBALS['next_booking']??null;}
- function get_var($key){[$sql,$a]=$this->args[$key];if(str_contains($sql,'GET_LOCK')){$this->locks[$a[0]]=true;return 1;}if(str_contains($sql,'RELEASE_LOCK')){unset($this->locks[$a[0]]);return 1;}if(str_contains($sql,'COUNT(*)'))return str_contains($sql,"booking_status='completed'")||str_contains($sql,"status='free'")?'1':'0';return str_contains($sql,'SUM(')?'45.00':'100.00';}
+ function get_var($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'GET_LOCK')){$this->locks[$a[0]]=true;return 1;}if(str_contains($sql,'RELEASE_LOCK')){unset($this->locks[$a[0]]);return 1;}if(str_contains($sql,'COUNT(*)'))return str_contains($sql,"booking_status='completed'")||str_contains($sql,"status='free'")?'1':'0';return str_contains($sql,'FROM packages')?'0.00':(str_contains($sql,'SUM(')?'45.00':'100.00');}
  function get_col($key){return $GLOBALS['rating_authors']??[];}
  function get_results($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'AVG(tutor_rating)'))return [];if(str_contains($sql,'wallet_transactions'))return [(object)['created_at'=>'2026-12-02 12:00:00','entry_type'=>'topup','booking_id'=>null,'delta_byn'=>'100.00','balance_after_byn'=>'100.00']];if(str_contains($sql,'FROM slots'))return [(object)['id'=>1,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','status'=>'free']];if(str_contains($sql,'FROM bookings'))return [(object)['id'=>2,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 12:00:00','end_at'=>'2026-12-01 13:00:00','total_price_byn'=>'45.00','booking_status'=>'completed','payment_status'=>'released','resolved_by'=>null,'resolved_at'=>null,'student_rating'=>null,'tutor_rating'=>null,'student_confirmed_at'=>'2026-12-01 13:00:00','tutor_confirmed_at'=>'2026-12-01 13:00:00','cancel_reason'=>'']];return [];}
 }
@@ -136,7 +138,7 @@ class Database {
 }
 }
 namespace {
-foreach(['Auth','TutorPhotos','LanguageProfiles','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
+foreach(['Auth','TutorPhotos','LanguageProfiles','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Dashboard','StudentDashboard','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
 require dirname(__DIR__).'/functions.php';
 \TutorMarket\Schedule::hooks();
 function check($value,$name){if(!$value)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
@@ -159,8 +161,8 @@ $article=get_posts(['post_type'=>'post','post_status'=>'publish','numberposts'=>
 renderPreview('article','single.php',$article);
 renderPreview('login','page.php',get_post(1));
 renderPreview('register','page.php',get_post(2));
-renderPreview('student','page.php',get_post(3),20);
-renderPreview('tutor','page.php',get_post(3),10);
+renderPreview('student','page-dashboard.php',get_post(3),20);
+renderPreview('tutor','page-dashboard.php',get_post(3),10);
 renderPreview('profile','single-tutor_profile.php',get_post(201),20);
 renderPreview('404','404.php',get_post(1));
 $article=get_post($article->ID);$article->post_title='Редакторский заголовок';
