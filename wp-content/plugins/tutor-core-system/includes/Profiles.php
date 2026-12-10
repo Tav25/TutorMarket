@@ -11,7 +11,7 @@ final class Profiles {
             'capability_type'=>['tcs_profile','tcs_profiles'],'map_meta_cap'=>true,
             'capabilities'=>['create_posts'=>'manage_options'],
         ]);
-        register_taxonomy('tutor_subject','tutor_profile',['labels'=>['name'=>'Предметы'],'public'=>true,'show_in_rest'=>false,'show_admin_column'=>true,'hierarchical'=>true,'rewrite'=>false]);
+        register_taxonomy('tutor_subject','tutor_profile',['labels'=>['name'=>'Языки'],'public'=>true,'show_in_rest'=>false,'show_admin_column'=>true,'hierarchical'=>true,'rewrite'=>false]);
     }
 
     public static function adminCaps(): void {
@@ -38,13 +38,8 @@ final class Profiles {
         add_action('init',[self::class,'adminCaps'],20);
         add_shortcode('tcs_catalog',[self::class,'catalog']);
         add_action('admin_post_tcs_profile',[self::class,'save']);
-        add_action('init',static function(){
-            if (get_option('tcs_subject_seed')) return;
-            foreach (['Математика','Физика','Английский язык','Русский язык','Белорусский язык','Химия','Биология','Информатика','История'] as $name) {
-                if (!term_exists($name,'tutor_subject')) wp_insert_term($name,'tutor_subject');
-            }
-            update_option('tcs_subject_seed',1,false);
-        },30);
+        add_action('init',[LanguageProfiles::class,'seed'],30);
+        add_action('init',[LanguageProfiles::class,'adaptLegacy'],60);
     }
 
     public static function profileId(int $user): int {
@@ -64,6 +59,7 @@ final class Profiles {
         $data=['title'=>$post?->post_title??get_userdata($user)->display_name,'description'=>$post?->post_content??'',
             'rate'=>$id?(string)get_post_meta($id,'_tcs_rate',true):'','education'=>$id?(string)get_post_meta($id,'_tcs_education',true):'',
             'experience'=>$id?(string)get_post_meta($id,'_tcs_experience',true):'','photo_id'=>$id?(int)get_post_thumbnail_id($id):0,'subjects'=>array_map('intval',$subjects),'links'=>$links];
+        $data=array_merge($data,LanguageProfiles::values($id));
         $draft=get_user_meta($user,'_tcs_profile_draft',true);
         return $withDraft && is_array($draft) && isset($draft['values'])?array_replace($data,$draft['values']):$data;
     }
@@ -86,7 +82,7 @@ final class Profiles {
     }
     public static function editForm(): string {
         $user=get_current_user_id();$id=self::profileId($user);$post=$id?get_post($id):null;$data=self::values($user);
-        $terms=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false]);if(is_wp_error($terms))$terms=[];
+        $terms=LanguageProfiles::terms();
         $url=$data['photo_id']?wp_get_attachment_image_url($data['photo_id'],'medium'):'';
         $out='<section class="tcs-editor-heading"><div><p class="tcs-kicker">Профиль преподавателя</p><h2>Моя анкета</h2><p>Расскажите о себе, своём опыте и подходе к занятиям.</p></div><span class="tcs-status" data-profile-state>'.esc_html(self::state($user)).'</span></section>';
         if ($id && get_post_meta($id,'_tcs_moderation_reason',true)) $out.='<p class="tcs-notice" data-moderation-reason role="status">Причина отклонения: '.esc_html(get_post_meta($id,'_tcs_moderation_reason',true)).'</p>';
@@ -100,15 +96,16 @@ final class Profiles {
             .self::field('description','Описание занятий','<textarea id="tcs-description" name="description" rows="6" maxlength="5000" required>'.esc_textarea($data['description']).'</textarea><small>Как вы объясняете материал, с какими задачами помогаете и как проходят встречи.</small><small data-count-for="description"></small>')
             .self::field('education','Образование — необязательно','<textarea id="tcs-education" name="education" rows="3" maxlength="1500">'.esc_textarea($data['education']).'</textarea>')
             .self::field('experience','Опыт преподавания, полных лет — необязательно','<input id="tcs-experience" name="experience" type="number" min="0" max="80" step="1" inputmode="numeric" value="'.esc_attr($data['experience']).'">').'</section>';
-        $out.='<section class="tcs-editor-card"><h3>Предметы и стоимость</h3><fieldset data-field="subjects"><legend>Что вы преподаёте?</legend><div class="tcs-subject-options">';
+        $out.='<section class="tcs-editor-card"><h3>Языки и стоимость</h3><fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
         foreach($terms as $term) $out.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
         $out.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
             .self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Уже созданные записи сохраняют свою стоимость.</small>').'</section>';
+        $out.=LanguageProfiles::editor($data);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
         foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
             $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="url" name="'.$key.'" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'"><small>Например: '.esc_html($example).'</small>');
         }
-        $out.='</section><div class="tcs-editor-actions"><span data-unsaved role="status"></span><div><button type="button" class="tcs-secondary" data-preview-profile>Предпросмотр</button><button type="submit" name="intent" value="draft" class="tcs-secondary">Сохранить черновик</button><button type="submit" name="intent" value="submit">Отправить на модерацию</button></div><p data-profile-status role="status" aria-live="polite"></p><small>Черновик не меняет опубликованную анкету. После отправки обновлённая анкета временно скрыта до одобрения.</small></div></form>';
+        $out.='</section><div class="tcs-editor-actions"><span data-unsaved role="status"></span><div><button type="button" class="tcs-secondary" data-preview-profile>Предпросмотр</button><button type="submit" name="intent" value="draft" class="tcs-secondary">Сохранить черновик</button><button type="submit" name="intent" value="submit">Отправить на модерацию</button>'.($post?->post_status==='publish'?'<button type="submit" name="intent" value="hide" class="tcs-secondary">Скрыть анкету</button>':'').'</div><p data-profile-status role="status" aria-live="polite"></p><small>Черновик не меняет опубликованную анкету. После отправки обновлённая анкета временно скрыта до одобрения.</small></div></form>';
         if ($post?->post_status==='publish') $out.='<p><a data-public-profile href="'.esc_url(get_permalink($post)).'" target="_blank" rel="noopener noreferrer">Открыть опубликованную анкету ↗</a></p>';
         $out.='<dialog class="tcs-profile-dialog" id="tcs-profile-preview" aria-labelledby="tcs-preview-title"><button type="button" class="tcs-secondary tcs-dialog-close" data-close-preview>Закрыть</button><p class="tcs-kicker">Предпросмотр · виден только вам</p><div data-preview-body></div><p class="tcs-help">Приватные ссылки не отображаются в публичной анкете.</p></dialog>';
         return $out.'<script>'.file_get_contents(dirname(__DIR__).'/assets/tutor-profile.js').'</script>';
@@ -130,37 +127,55 @@ final class Profiles {
         if ($submit && $data['rate']==='') $errors['rate']='Укажите стоимость часа.';
         if ($data['rate']!=='' && !isset($errors['rate'])) $data['rate']=number_format((float)$data['rate'],2,'.','');
         $subjects=$raw['subjects']??[];
-        if (!is_array($subjects) || count($subjects)>30) $errors['subjects']='Выберите предметы из списка.';
+        if (!is_array($subjects) || count($subjects)>30) $errors['subjects']='Выберите языки из списка.';
         else {
             $data['subjects']=array_values(array_unique(array_filter(array_map(static fn($v)=>is_scalar($v)?absint($v):0,$subjects))));
-            foreach($data['subjects'] as $term) if(!term_exists($term,'tutor_subject')) $errors['subjects']='Неизвестный предмет. Выберите значение из списка.';
+            $allowed=array_map(static fn($t)=>(int)$t->term_id,LanguageProfiles::terms());
+            foreach($data['subjects'] as $term) if(!in_array($term,$allowed,true)) $errors['subjects']='Выберите язык из списка.';
         }
-        if ($submit && !$data['subjects']) $errors['subjects']='Выберите хотя бы один предмет.';
+        if ($submit && !$data['subjects']) $errors['subjects']='Выберите хотя бы один язык.';
         foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$label) {
             $value=trim((string)($raw[$key]??''));$data['links'][$key]=$value;
             if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]='Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
         }
         if (!TutorPhotos::owns($data['photo_id'],$user,self::profileId($user))) $errors['photo_id']='Фотография недоступна. Загрузите своё изображение или уберите фото.';
-        return ['values'=>$data,'errors'=>$errors];
+        $language=LanguageProfiles::validate($raw,$submit);
+        return ['values'=>array_merge($data,$language['values']),'errors'=>array_merge($errors,$language['errors'])];
     }
 
     public static function save(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте форму анкеты.'],405);
         if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile','_wpnonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);
         $user=get_current_user_id();$intent=Auth::value('intent')?:'submit';
-        if (!in_array($intent,['draft','submit'],true)) wp_send_json_error(['message'=>'Неизвестное действие.'],422);
-        $raw=[];foreach(['title','description','education','experience','rate','photo_id','google_meet','zoom','telegram'] as $key) $raw[$key]=Auth::value($key);
+        if (!in_array($intent,['draft','submit','hide'],true)) wp_send_json_error(['message'=>'Неизвестное действие.'],422);
+        $raw=[];foreach(['title','description','education','experience','rate','photo_id','google_meet','zoom','telegram','native','certificates','certificate_url','video'] as $key) $raw[$key]=Auth::value($key);
         $raw['subjects']=isset($_POST['subjects'])?wp_unslash($_POST['subjects']):[];
-        $result=self::validatePayload($raw,$intent==='submit',$user);
+        foreach (['levels','goals'] as $key) $raw[$key]=isset($_POST[$key])?wp_unslash($_POST[$key]):[];
+        if ($raw['native']==='') $raw['native']='0';
+        $result=$intent==='hide'?['values'=>self::values($user,false),'errors'=>[]]:self::validatePayload($raw,$intent==='submit',$user);
         if ($result['errors']) wp_send_json_error(['errors'=>$result['errors'],'message'=>'Исправьте отмеченные поля.'],422);
         $data=$result['values'];global $wpdb;$lock='tcs_profile_'.md5($wpdb->prefix.'|'.$user);
         if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) wp_send_json_error(['message'=>'Анкета сейчас изменяется. Повторите попытку.'],409);
-        $id=self::profileId($user);
+        $id=self::profileId($user);$nickLock=null;
         try {
             clean_user_cache($user);if ($id) clean_post_cache($id);
             if (!hash_equals(self::revision($user),Auth::value('revision'))) throw new \RuntimeException('Анкета изменилась в другой вкладке или после модерации. Обновите страницу перед сохранением.');
             if (!TutorPhotos::owns($data['photo_id'],$user,$id)) throw new \RuntimeException('Фотография больше недоступна.');
+            if ($intent==='submit') {
+                $nick=LanguageProfiles::nickname((string)($data['links']['telegram']??''));
+                if ($nick!=='') {
+                    $nickLock='mv_nickname_'.md5($wpdb->prefix.'|'.$nick);
+                    if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$nickLock))!==1) { $nickLock=null;throw new \RuntimeException('Ник сейчас сохраняется. Повторите попытку.'); }
+                    LanguageProfiles::assertNickname($nick,$user);
+                }
+            }
             Database::transaction(static function() use ($user,$intent,$data,&$id) {
+                if ($intent==='hide') {
+                    if (!$id) throw new \RuntimeException('Анкета не найдена.');
+                    $result=wp_update_post(['ID'=>$id,'post_status'=>'draft'],true);
+                    if (is_wp_error($result)) throw new \RuntimeException('Не удалось скрыть анкету.');
+                    return;
+                }
                 if ($intent==='draft') {
                     $draft=['values'=>$data,'version'=>wp_generate_uuid4(),'updated_at'=>Database::now()];
                     update_user_meta($user,'_tcs_profile_draft',wp_slash($draft));
@@ -175,7 +190,12 @@ final class Profiles {
                     update_post_meta($id,$key,wp_slash($value));
                     if ((string)get_post_meta($id,$key,true)!==(string)$value) throw new \RuntimeException('Не удалось сохранить данные анкеты.');
                 }
-                if (is_wp_error(wp_set_object_terms($id,$data['subjects'],'tutor_subject'))) throw new \RuntimeException('Не удалось сохранить предметы.');
+                foreach (LanguageProfiles::FIELDS as $key) {
+                    update_post_meta($id,'_mv_'.$key,wp_slash($data[$key]));
+                    if (get_post_meta($id,'_mv_'.$key,true)!==$data[$key]) throw new \RuntimeException('Не удалось сохранить языковую анкету.');
+                }
+                update_post_meta($id,'_mv_adapted','1');
+                if (is_wp_error(wp_set_object_terms($id,$data['subjects'],'tutor_subject'))) throw new \RuntimeException('Не удалось сохранить языки.');
                 if ($data['photo_id']) set_post_thumbnail($id,$data['photo_id']); else delete_post_thumbnail($id);
                 if ((int)get_post_thumbnail_id($id)!==$data['photo_id']) throw new \RuntimeException('Не удалось сохранить фотографию.');
                 update_user_meta($user,'_tcs_meetings',wp_slash($data['links']));
@@ -188,9 +208,9 @@ final class Profiles {
         } catch (\Throwable $e) {
             $failed=true;$message=$e instanceof \RuntimeException && $e->getMessage()!=='Database operation failed'?$e->getMessage():'Не удалось сохранить анкету. Повторите попытку.';
             clean_user_cache($user);if ($id) {clean_post_cache($id);clean_object_term_cache($id,'tutor_profile');}
-        } finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
+        } finally {if ($nickLock!==null) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$nickLock));$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
         if (!empty($failed)) wp_send_json_error(['message'=>$message],409);
-        wp_send_json_success(['message'=>$intent==='draft'?'Черновик сохранён. Публичная анкета не изменилась.':'Анкета отправлена на модерацию. После одобрения она появится в каталоге.','revision'=>self::revision($user),'state_label'=>self::state($user)]);
+        wp_send_json_success(['message'=>$intent==='hide'?'Анкета скрыта. Занятия и средства сохранены.':($intent==='draft'?'Черновик сохранён. Публичная анкета не изменилась.':'Анкета отправлена на модерацию. После одобрения она появится в каталоге.'),'revision'=>self::revision($user),'state_label'=>self::state($user)]);
     }
 
     public static function validMeeting(string $service,string $value): bool {
@@ -211,24 +231,18 @@ final class Profiles {
     }
 
     public static function catalog(): string {
-        $subject=isset($_GET['subject'])&&is_scalar($_GET['subject'])?absint($_GET['subject']):0;
-        $max=isset($_GET['max_price'])&&is_string($_GET['max_price'])?sanitize_text_field($_GET['max_price']):'';
-        $page=isset($_GET['tcs_page'])&&is_scalar($_GET['tcs_page'])?max(1,absint($_GET['tcs_page'])):1;
-        $args=['post_type'=>'tutor_profile','post_status'=>'publish','posts_per_page'=>20,'paged'=>$page,'orderby'=>'title','order'=>'ASC'];
-        if($subject)$args['tax_query']=[['taxonomy'=>'tutor_subject','field'=>'term_id','terms'=>$subject]];
-        if(preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$max))$args['meta_query']=[['key'=>'_tcs_rate','value'=>$max,'compare'=>'<=','type'=>'DECIMAL(12,2)']];
-        $terms=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false]);if(is_wp_error($terms))$terms=[];
-        $out='<form method="get" action="'.esc_url(home_url('/tutors/')).'"><label>Предмет <select name="subject"><option value="0">Все</option>';
-        foreach($terms as $term)$out.='<option value="'.esc_attr((string)$term->term_id).'" '.selected($subject,$term->term_id,false).'>'.esc_html($term->name).'</option>';
-        $out.='</select></label> <label>Цена до <input name="max_price" type="number" min="0" step="0.01" value="'.esc_attr($max).'"></label> <button>Найти</button></form>';
-        $q=new \WP_Query($args);
-        if(!$q->posts)$out.='<p>Нет подходящих репетиторов.</p>';
+        $filters=LanguageProfiles::filters();
+        $page=isset($_GET['tcs_page'])&&is_scalar($_GET['tcs_page'])?max(1,min(100000,absint($_GET['tcs_page']))):1;
+        $q=new \WP_Query(LanguageProfiles::query($filters,$page));
+        $out=LanguageProfiles::filterForm($filters).'<div class="mv-catalog-summary"><p>Преподавателей найдено: <strong>'.(int)$q->found_posts.'</strong></p></div>';
+        if (!$q->posts) return $out.'<div class="mv-empty"><h2>Пока нет подходящих преподавателей</h2><p>Попробуйте другой язык или уберите часть фильтров.</p><a href="'.esc_url(home_url('/tutors/')).'">Сбросить фильтры</a></div>';
         $ratings=Ratings::summaries(array_map(static fn($post)=>(int)$post->post_author,$q->posts));
-        foreach($q->posts as $post) {
+        foreach ($q->posts as $post) {
             $rate=get_post_meta($post->ID,'_tcs_rate',true);
-            $out.='<article>'.self::photoHtml((int)$post->ID).'<h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p>'.esc_html($rate).' BYN / час</p>'.Ratings::summary($ratings[(int)$post->post_author]??null).'<p>'.esc_html(wp_trim_words($post->post_content,30)).'</p></article>';
+            $out.='<article class="mv-tutor-card">'.self::photoHtml((int)$post->ID).'<h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p class="mv-card-price">'.esc_html($rate).' BYN <small>/ 60 минут</small></p>'
+                .LanguageProfiles::details((int)$post->ID).Ratings::summary($ratings[(int)$post->post_author]??null).'<p>'.esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),28)).'</p><a class="mv-profile-link" href="'.esc_url(get_permalink($post)).'">Анкета и свободное время →</a></article>';
         }
-        if($q->max_num_pages>1)$out.=(string)paginate_links(['base'=>add_query_arg('tcs_page','%#%'),'format'=>'','current'=>$page,'total'=>$q->max_num_pages]);
+        if ($q->max_num_pages>1) $out.='<nav class="mv-pagination" aria-label="Страницы каталога">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',add_query_arg(array_merge($filters,['tcs_page'=>999999999]),home_url('/tutors/'))),'format'=>'','current'=>$page,'total'=>$q->max_num_pages]).'</nav>';
         return $out;
     }
 }

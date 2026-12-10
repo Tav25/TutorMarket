@@ -3,7 +3,7 @@
 <div class="container page-body profile-layout">
     <article class="profile-panel">
         <p class="eyebrow">Ваш преподаватель онлайн</p><div class="profile-identity"><?php if (has_post_thumbnail($current->ID)) echo get_the_post_thumbnail($current->ID,'medium',['class'=>'profile-portrait','alt'=>'Фотография преподавателя']); ?><h1><?php the_title(); ?></h1></div>
-        <div class="tutor-tags"><?php if (!is_wp_error($terms)) foreach ($terms as $term): ?><span class="chip"><?php echo esc_html($term); ?></span><?php endforeach; ?></div>
+        <?php echo \TutorMarket\LanguageProfiles::details((int)$current->ID,true); ?>
         <?php $education=(string)get_post_meta($current->ID,'_tcs_education',true);$experience=(string)get_post_meta($current->ID,'_tcs_experience',true); ?>
         <?php if ($education!=='' || $experience!==''): ?><section class="profile-background">
             <?php if ($education!==''): ?><h2>Образование</h2><p><?php echo nl2br(esc_html($education)); ?></p><?php endif; ?>

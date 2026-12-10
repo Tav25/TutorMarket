@@ -188,8 +188,9 @@ final class AdminPanel {
         if (!$query->posts) $out.='<p class="tm-empty">Анкет с такими условиями нет.</p>';
         foreach ($query->posts as $post) {
             $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
-            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(get_post_meta($post->ID,'_tcs_rate',true)).' BYN/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Предметы: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
+            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(get_post_meta($post->ID,'_tcs_rate',true)).' BYN/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Языки: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
             if (class_exists(Profiles::class)) $out.=Profiles::photoHtml((int)$post->ID);
+            if (class_exists(LanguageProfiles::class)) $out.=LanguageProfiles::details((int)$post->ID,true);
             $education=(string)get_post_meta($post->ID,'_tcs_education',true);
             $experience=(string)get_post_meta($post->ID,'_tcs_experience',true);
             if ($education!=='') $out.='<p><strong>Образование:</strong> '.nl2br(esc_html($education)).'</p>';

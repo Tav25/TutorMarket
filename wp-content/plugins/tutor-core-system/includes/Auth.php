@@ -79,7 +79,7 @@ final class Auth {
     }
 
     private static function notice(): string {
-        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','suspended'=>'Аккаунт приостановлен администратором маркетплейса.','exists'=>'Этот логин или email уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
+        $messages=['invalid'=>'Проверьте введённые данные.','login_failed'=>'Неверные данные для входа.','suspended'=>'Аккаунт приостановлен администратором маркетплейса.','exists'=>'Этот логин, email или ник Telegram уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
         $key=isset($_GET['tcs_msg']) && is_string($_GET['tcs_msg'])?sanitize_key($_GET['tcs_msg']):'';
         return isset($messages[$key])?'<p role="status">'.esc_html($messages[$key]).'</p>':'';
     }
@@ -101,7 +101,7 @@ final class Auth {
     public static function registerForm(): string {
         if (is_user_logged_in()) return '<p>Вы уже авторизованы.</p>';
         return (isset($_GET['tcs_msg']) && $_GET['tcs_msg']==='limited' ? '' : self::notice()).'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('register').
-            '<p><label>Логин <input name="login" required maxlength="60" autocomplete="username"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><button>Зарегистрироваться</button></form>';
+            '<p><label>Логин <input name="login" required maxlength="60" autocomplete="username"></label></p><p><label>Email <input type="email" name="email" required autocomplete="email"></label></p><p><label>Пароль (от 1 до 6 символов) <input type="password" name="password" minlength="1" maxlength="6" required autocomplete="new-password"></label></p><p><label>Роль <select name="role"><option value="student">Ученик</option><option value="tutor">Репетитор</option></select></label></p><p><label>Ник Telegram репетитора — необязательно <input name="telegram_nick" maxlength="33" placeholder="@username" autocomplete="off"></label></p><button>Зарегистрироваться</button></form>';
     }
 
     public static function login(): void {
@@ -121,8 +121,22 @@ final class Auth {
         $password=self::value('password'); $role=self::value('role');
         if (!is_email($email) || !$login || strlen($login)>60 || sanitize_user($login,true)!==$login || !validate_username($login) || mb_strlen($password, 'UTF-8')<1 || mb_strlen($password, 'UTF-8')>6 || !in_array($role,['student','tutor'],true)) self::go('/register/','invalid');
         if (email_exists($email) || username_exists($login)) self::go('/register/','exists');
-        $id=wp_insert_user(['user_login'=>$login,'user_email'=>$email,'user_pass'=>$password,'display_name'=>$login,'role'=>'tcs_'.$role]);
-        if (is_wp_error($id)) self::go('/register/','invalid');
+        $nickname=$role==='tutor'?trim(self::value('telegram_nick')):'';
+        $nick=LanguageProfiles::nickname($nickname);
+        if ($nickname!=='' && $nick==='') self::go('/register/','invalid');
+        global $wpdb;$lock=null;$failure=false;
+        try {
+            if ($nick!=='') {
+                $key='mv_nickname_'.md5($wpdb->prefix.'|'.$nick);
+                if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$key))!==1) throw new \RuntimeException('Nickname busy');
+                $lock=$key;LanguageProfiles::assertNickname($nick,0);
+            }
+            $id=wp_insert_user(['user_login'=>$login,'user_email'=>$email,'user_pass'=>$password,'display_name'=>$login,'role'=>'tcs_'.$role]);
+            if (is_wp_error($id)) $failure=true;
+            elseif ($nick!=='') update_user_meta($id,'_tcs_meetings',['telegram'=>'https://t.me/'.$nick]);
+        } catch (\Throwable $error) { $failure=true; }
+        finally {if ($lock!==null) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
+        if ($failure) self::go('/register/','exists');
         try { Database::ensureWallet($id); } catch (\Throwable $e) { /* retried on dashboard */ }
         wp_set_current_user($id);
         wp_set_auth_cookie($id,false,is_ssl());

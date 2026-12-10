@@ -113,16 +113,20 @@ final class Schedule {
         global $wpdb;
         if (!self::profile($tutor)) return '';
         $out='<section><h2>Запись на занятие</h2><p>Минск (UTC+3). Занятие — 60 минут. При записи стоимость резервируется с демобаланса. Реальные деньги не используются.</p>';
-        if (!Auth::role(get_current_user_id(),'student')) return $out.'<p>Для записи войдите под аккаунтом ученика.</p></section>';
-        $out.='<p><a href="'.esc_url(home_url('/dashboard/')).'">Пополнить демобаланс в кабинете</a></p>';
+        $canBook=Auth::role(get_current_user_id(),'student');
+        if (!$canBook) $out.='<p>Для записи <a href="'.esc_url(home_url('/login/')).'">войдите под аккаунтом ученика</a>.</p>';
+        if ($canBook) $out.='<p><a href="'.esc_url(home_url('/dashboard/')).'">Пополнить демобаланс в кабинете</a></p>';
         $table=Database::table('slots');
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE tutor_id=%d AND status='free' AND start_at>%s ORDER BY start_at",$tutor,Database::now()));
         if (!$rows) return $out.'<p>Свободного времени пока нет.</p></section>';
         $profile=self::profile($tutor);
         $price=get_post_meta($profile->ID,'_tcs_rate',true);
-        foreach ($rows as $slot) $out.=self::form('book','<input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'"><input type="hidden" name="slot" value="'.(int)$slot->id.'"><p>'
+        foreach ($rows as $slot) {
+            if (!$canBook) { $out.='<p>'.esc_html(self::label($slot->start_at)).' — '.esc_html(self::label($slot->end_at)).'</p>';continue; }
+            $out.=self::form('book','<input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'"><input type="hidden" name="slot" value="'.(int)$slot->id.'"><p>'
             .esc_html(self::label($slot->start_at)).' — '.esc_html(self::label($slot->end_at)).' · '.esc_html($price)
             .' BYN</p><button>Записаться</button>');
+        }
         return $out.'</section>';
     }
 

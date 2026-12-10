@@ -1,7 +1,5 @@
 <?php defined('ABSPATH') || exit; get_header();
-$subjects=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false,'orderby'=>'name']);
-if (is_wp_error($subjects)) $subjects=[];
-$subjects=array_values(array_filter($subjects,static fn($term)=>in_array($term->name,['Английский язык','Немецкий язык','Французский язык','Испанский язык','Итальянский язык','Китайский язык','Русский язык','Белорусский язык','Японский язык','Корейский язык'],true)));
+$subjects=\TutorMarket\LanguageProfiles::terms();
 ?>
 <section class="hero">
     <div class="container hero-grid">

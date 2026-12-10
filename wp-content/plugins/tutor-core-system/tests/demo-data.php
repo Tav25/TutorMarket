@@ -44,6 +44,7 @@ function rejects($fn,$message){try{$fn();}catch(\RuntimeException $e){echo 'PASS
 }
 namespace TutorMarket { final class Auth {public static function value($key){return $_POST[$key]??'';}} }
 namespace {
+require_once dirname(__DIR__).'/includes/LanguageProfiles.php';
 use TutorMarket\DemoData;use TutorMarket\Database;use TutorMarket\Wallet;
 $p=DemoData::plan('2026-12-02 12:00:00');check(count($p['students'])===50&&count($p['tutors'])===12,'50 students and 12 tutors');check($p===DemoData::plan('2026-12-02 12:00:00'),'deterministic plan');
 check(count(array_unique(array_column($p['students'],'name')))===50,'unique fictional student names');

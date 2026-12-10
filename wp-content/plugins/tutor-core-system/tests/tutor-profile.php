@@ -15,7 +15,7 @@ fixture(3001,'attachment','my-photo','Моё фото','',10);
 fixture(3002,'attachment','other-photo','Чужое фото','',11);
 update_post_meta(3001,'_tcs_tutor_photo_owner',10);update_post_meta(3002,'_tcs_tutor_photo_owner',11);
 set_post_thumbnail(201,3000);
-$values=['title'=>'Имя преподавателя','description'=>"Понятные объяснения и практика.\nВопросы можно задавать.",'education'=>'Университет, специальность «Математика»','experience'=>'0','rate'=>'45.50','subjects'=>[1,2],'photo_id'=>'3001','google_meet'=>'','zoom'=>'','telegram'=>''];
+$values=['title'=>'Имя преподавателя','description'=>"Понятные объяснения и практика.\nВопросы можно задавать.",'education'=>'Университет, специальность «Математика»','experience'=>'0','rate'=>'45.50','subjects'=>[2],'levels'=>['A1','B1'],'goals'=>['conversation','travel'],'native'=>'1','certificates'=>'TESOL — учебный пример','certificate_url'=>'https://example.com/certificate.png','video'=>'https://youtu.be/abcdefghijk','photo_id'=>'3001','google_meet'=>'','zoom'=>'','telegram'=>''];
 $invalid=$values;$invalid['photo_id']='3002';
 check(isset(Profiles::validatePayload($invalid,true,10)['errors']['photo_id']),'foreign photo rejected');
 check(TutorPhotos::owns(3000,10,201),'previous approved photo preserved even when uploaded by owner');
@@ -23,7 +23,7 @@ $invalid=$values;$invalid['experience']='2.5';check(isset(Profiles::validatePayl
 $invalid=$values;$invalid['experience']='81';check(isset(Profiles::validatePayload($invalid,true,10)['errors']['experience']),'experience upper bound enforced');
 $empty=['title'=>'','description'=>'','rate'=>'','subjects'=>[],'photo_id'=>'0'];
 check(!Profiles::validatePayload($empty,false,10)['errors'],'partial draft is valid');
-check(count(Profiles::validatePayload($empty,true,10)['errors'])===4,'submission requires name description subjects and rate');
+check(count(Profiles::validatePayload($empty,true,10)['errors'])===6,'submission requires name description language rate levels and goals');
 $before=serialize(get_post(201));$beforeRate=get_post_meta(201,'_tcs_rate');
 $r=profileRequest(10,$values,'draft');check($r->success,'draft saves');
 check(serialize(get_post(201))===$before&&get_post_meta(201,'_tcs_rate')===$beforeRate&&get_post_thumbnail_id(201)===3000,'draft leaves public profile and photo untouched');
@@ -79,3 +79,39 @@ renderPreview('home-photo','front-page.php',get_post(1));
 check(str_contains(file_get_contents($GLOBALS['preview'].'/profile-photo.html'),'Новые сведения'),'public profile shows education');
 check(str_contains(file_get_contents($GLOBALS['preview'].'/catalog-photo.html'),'tcs-profile-thumbnail'),'catalog renders uploaded photo');
 echo "PASS: tutor step one completed\n";
+
+// Language profile acceptance cases from the corrected explanatory note.
+use TutorMarket\LanguageProfiles;
+$bad=$next;$bad['levels']=['C3'];check(isset(Profiles::validatePayload($bad,true,10)['errors']['levels']),'unknown CEFR level rejected');
+$bad['levels']=[['A1']];check(isset(Profiles::validatePayload($bad,true,10)['errors']['levels']),'nested level payload rejected');
+$bad=$next;$bad['subjects']=[1];check(isset(Profiles::validatePayload($bad,true,10)['errors']['subjects']),'school subject cannot be submitted as language');
+$bad=$next;$bad['video']='https://youtube.com.evil.test/watch?v=abcdefghijk';check(isset(Profiles::validatePayload($bad,true,10)['errors']['video']),'lookalike video host rejected');
+$bad=$next;$bad['certificate_url']='javascript:alert(1)';check(isset(Profiles::validatePayload($bad,true,10)['errors']['certificate_url']),'unsafe certificate link rejected');
+check(LanguageProfiles::video('https://youtu.be/abcdefghijk')['embed']==='https://www.youtube-nocookie.com/embed/abcdefghijk','YouTube link becomes restricted embed');
+check(!isset(LanguageProfiles::video('https://www.tiktok.com/@teacher/video/123456789')['embed']),'TikTok remains external link');
+check(LanguageProfiles::nickname('@My_Teacher')===LanguageProfiles::nickname('https://t.me/my_teacher'),'messenger nickname normalized');
+update_user_meta(99,'_tcs_meetings',['telegram'=>'https://t.me/my_teacher']);
+try{LanguageProfiles::assertNickname('my_teacher',10);check(false,'duplicate nickname');}catch(RuntimeException $e){check(true,'duplicate normalized nickname rejected');}
+delete_user_meta(99,'_tcs_meetings');
+get_post(201)->post_status='publish';$state=LanguageProfiles::values(201);
+$private='https://meet.google.com/abc-defg-hij';update_user_meta(10,'_tcs_meetings',['google_meet'=>$private]);
+check(!str_contains(LanguageProfiles::details(201,true),$private),'public language fields never include private contacts');
+$r=profileRequest(10,[],'hide');check($r->success&&get_post(201)->post_status==='draft','tutor hides own profile without deleting account');
+check(LanguageProfiles::values(201)===$state&&get_userdata(10)!==false,'hiding retains profile data and tutor account');
+$r=profileRequest(10,$next,'submit');check($r->success&&get_post(201)->post_status==='pending','hidden profile can be resubmitted for moderation');
+$_GET=['subject'=>'2','level'=>'B1','goal'=>'travel','native'=>'1','min_price'=>'20','max_price'=>'60'];
+$args=LanguageProfiles::query(LanguageProfiles::filters(),2);
+check($args['paged']===2&&count($args['meta_query'])===6&&$args['tax_query'][0]['terms']===[2],'combined filters apply before pagination');
+$_GET=['subject'=>'1'];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['tax_query'][0]['terms']===[0],'old subject filter cannot expose non-language profiles');
+$_GET=['rating'=>'4.5'];$GLOBALS['rating_authors']=[10];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['author__in']===[10],'rating restricts authors before pagination');
+$GLOBALS['rating_authors']=[];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['author__in']===[0],'no rating matches returns no authors');
+$_GET=[];$GLOBALS['actor']=99;LanguageProfiles::seed();
+$beforeIds=array_keys($GLOBALS['users']);unset($GLOBALS['postmeta'][201]['_mv_adapted']);LanguageProfiles::adaptLegacy();
+check(str_starts_with(get_post(201)->post_content,'Английский язык')&&$GLOBALS['profile_terms'][201] === [2],'legacy profile is rewritten as language teacher');
+check($beforeIds===array_keys($GLOBALS['users']),'language adaptation preserves account identities');
+$adapted=serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']]);LanguageProfiles::adaptLegacy();check($adapted===serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']]),'repeat language adaptation leaves profiles unchanged');
+// Save useful, fully populated visual fixtures.
+get_post(201)->post_status='publish';
+renderPreview('language-catalog','page.php',get_post(4));
+renderPreview('language-profile','single-tutor_profile.php',get_post(201));
+renderPreview('language-editor','page.php',get_post(3),10,['tutor_tab'=>'profile']);

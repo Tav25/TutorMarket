@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.3.0';
+const TM_DESIGN_VERSION='0.4.0';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 
@@ -58,7 +58,7 @@ function tm_design_tutor_card(\WP_Post $post): void {
             <div class="tutor-avatar" aria-hidden="true"><?php if (has_post_thumbnail($post->ID)) echo get_the_post_thumbnail($post->ID,'thumbnail',['alt'=>'']); else echo esc_html(tm_design_initial($post->post_title)); ?></div>
             <div><h3><a href="<?php echo esc_url(get_permalink($post)); ?>"><?php echo esc_html($post->post_title); ?></a></h3><span class="muted"><small>Онлайн-репетитор</small></span></div>
         </div>
-        <div class="tutor-tags"><?php if (!is_wp_error($terms)) foreach ($terms as $term): ?><span class="chip"><?php echo esc_html($term); ?></span><?php endforeach; ?></div>
+        <?php echo \TutorMarket\LanguageProfiles::details((int)$post->ID); ?>
         <p><?php echo esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),22)); ?></p>
         <div class="tutor-price"><?php echo esc_html($price); ?> BYN <small>/ час</small></div>
         <?php echo tm_design_rating((int)$post->post_author); ?>
