@@ -12,7 +12,7 @@ if ($mode==='--switch') {
         update_option('tm_design_previous_theme',get_stylesheet(),false);
         switch_theme('tutor-market-theme');
     }
-    echo "Тема TutorMarket выбрана.\n";
+    echo "Тема MarleVox выбрана.\n";
 } elseif ($mode==='--restore') {
     $previous=(string)get_option('tm_design_previous_theme','twentytwentyfive');
     $theme=wp_get_theme($previous);

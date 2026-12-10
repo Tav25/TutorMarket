@@ -35,3 +35,5 @@
 @media(max-width:420px){.tcs-photo-controls{flex-direction:column}.tcs-photo-frame{width:112px;height:112px}.tcs-stats .tcs-stat{padding:16px 13px!important}.tcs-stat strong{font-size:22px}.tcs-next-date{font-size:16px}}
 
 .tcs-tutor-shell>*,.tcs-tutor-sidebar nav{min-width:0}.tcs-tutor-shell{overflow-wrap:anywhere}.tcs-tutor-content fieldset{min-width:0}
+
+.tcs-icon{display:inline-block;vertical-align:middle;object-fit:contain;flex-shrink:0}

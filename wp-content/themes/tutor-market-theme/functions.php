@@ -1,7 +1,8 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.2.1';
+const TM_DESIGN_VERSION='0.3.0';
 require_once __DIR__.'/inc/content.php';
+require_once __DIR__.'/inc/branding.php';
 
 add_action('after_setup_theme',static function() {
     add_theme_support('title-tag');
@@ -34,10 +35,10 @@ function tm_design_cabinet_url(): string {
     return home_url('/dashboard/');
 }
 function tm_design_mark(): string {
-    return '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#6545C1"/><path d="M10 12.5c4.5-1.6 7.8-.9 10 1.1 2.2-2 5.5-2.7 10-1.1v16c-4.4-1.6-7.7-1-10 1-2.3-2-5.6-2.6-10-1z" stroke="white" stroke-width="1.8" stroke-linejoin="round"/><path d="M20 14v15" stroke="white" stroke-width="1.8"/><path d="m31 6 .8 2.2L34 9l-2.2.8L31 12l-.8-2.2L28 9l2.2-.8z" fill="#F3C994"/></svg>';
+    return '<img class="brand-mark" src="'.esc_url(get_theme_file_uri('/assets/marlevox-mark.png')).'" width="40" height="40" alt="" decoding="async">';
 }
 function tm_design_hero_art(): void {
-    echo file_get_contents(__DIR__.'/assets/hero-books.svg'); // Trusted theme asset only.
+    echo '<img class="hero-illustration" src="'.esc_url(get_theme_file_uri('/assets/marlevox-hero.png')).'" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">';
 }
 function tm_design_initial(string $name): string {
     return preg_match('/[\p{L}\p{N}]/u',$name,$matches)?$matches[0]:'T';
@@ -71,25 +72,7 @@ function tm_design_reading_minutes(string $content): int {
 }
 function tm_design_cover(string $variant='lavender'): void {
     $variant=in_array($variant,['lavender','peach','mint'],true)?$variant:'lavender';
-    $colors=['lavender'=>['#EDE4FC','#6545C1','#F3C994'],'peach'=>['#F9E5CC','#9B6240','#8F71CD'],'mint'=>['#E1EFEB','#366B5C','#CABBE9']];
-    [$bg,$primary,$accent]=$colors[$variant];
-    ?>
-    <svg viewBox="0 0 640 360" fill="none" aria-hidden="true" focusable="false">
-        <rect width="640" height="360" fill="<?php echo esc_attr($bg); ?>"/>
-        <circle cx="460" cy="118" r="152" fill="<?php echo esc_attr($accent); ?>" opacity=".5"/>
-        <ellipse cx="320" cy="300" rx="160" ry="15" fill="<?php echo esc_attr($primary); ?>" opacity=".1"/>
-        <path d="m170 240 175-45 128 58-178 49z" fill="<?php echo esc_attr($primary); ?>"/>
-        <path d="m186 235 157-37 111 50-157 44z" fill="#fff" opacity=".92"/>
-        <path d="m170 226 175-45 128 58-178 49z" fill="<?php echo esc_attr($primary); ?>"/>
-        <path d="m204 185 157-39 97 43-158 43z" fill="<?php echo esc_attr($accent); ?>"/>
-        <path d="m212 177 147-34 91 40-149 37z" fill="#fff" opacity=".95"/>
-        <path d="m204 165 157-39 97 43-158 43z" fill="<?php echo esc_attr($accent); ?>"/>
-        <rect x="272" y="61" width="70" height="88" rx="12" transform="rotate(-12 272 61)" fill="<?php echo esc_attr($primary); ?>"/>
-        <path d="m285 90 36-8m-33 23 36-8m-32 24 22-5" stroke="white" stroke-width="4" stroke-linecap="round" opacity=".75"/>
-        <path d="m158 86 5 16 16 5-16 5-5 16-5-16-16-5 16-5z" fill="<?php echo esc_attr($primary); ?>" opacity=".7"/>
-        <circle cx="489" cy="278" r="5" fill="<?php echo esc_attr($primary); ?>" opacity=".5"/>
-    </svg>
-    <?php
+    echo '<img src="'.esc_url(get_theme_file_uri('/assets/cover-'.$variant.'.png')).'" width="1280" height="720" alt="" loading="lazy" decoding="async">';
 }
 function tm_design_article_card(\WP_Post $post): void {
     $variant=(string)get_post_meta($post->ID,'_tm_cover',true);

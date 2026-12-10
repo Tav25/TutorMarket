@@ -5,14 +5,14 @@
 .tm-tutor-workspace .tcs-tutor-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:0;align-items:start;min-height:100vh;min-height:100dvh}
 .tm-tutor-workspace .tcs-tutor-sidebar{position:sticky;top:0;min-width:0;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;gap:0;background:#6545c1;color:#fff;border:0;border-radius:0;padding:20px 14px;box-shadow:none}
 .tm-tutor-workspace .tcs-workspace-brand{display:flex;align-items:center;gap:9px;color:#fff;padding:6px 9px 22px;font-size:19px;font-weight:750;letter-spacing:-.7px;line-height:1.3;text-decoration:none}
-.tm-tutor-workspace .tcs-workspace-brand svg{width:24px;height:24px;flex-shrink:0}
+.tm-tutor-workspace .tcs-workspace-brand .tcs-icon{width:24px;height:24px;flex-shrink:0}
 .tm-tutor-workspace .tcs-tutor-identity{padding:14px 8px 18px;border-top:1px solid #ffffff35;border-bottom:1px solid #ffffff35;margin-bottom:16px;gap:10px}
 .tm-tutor-workspace .tcs-tutor-identity strong{color:#fff;font-size:13px;font-weight:650}
 .tm-tutor-workspace .tcs-tutor-identity small{color:#fff;font-size:11px;opacity:.9}
 .tm-tutor-workspace .tcs-cabinet-avatar,.tm-tutor-workspace .tcs-cabinet-initial{width:38px;height:38px;border-radius:10px;background:#fff;color:#6545c1}
 .tm-tutor-workspace .tcs-tutor-sidebar nav{display:grid;gap:4px;overflow:visible}
 .tm-tutor-workspace .tcs-tutor-sidebar nav a,.tm-tutor-workspace .tcs-sidebar-bottom a{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 11px;border-radius:8px;color:#fff;text-decoration:none;font-size:13px;font-weight:500;line-height:1.3;white-space:normal}
-.tm-tutor-workspace .tcs-tutor-sidebar nav a svg,.tm-tutor-workspace .tcs-sidebar-bottom a svg{width:18px;height:18px;flex-shrink:0}
+.tm-tutor-workspace .tcs-tutor-sidebar nav a .tcs-icon,.tm-tutor-workspace .tcs-sidebar-bottom a .tcs-icon{width:18px;height:18px;flex-shrink:0}
 .tm-tutor-workspace .tcs-tutor-sidebar nav a[aria-current="page"]{background:#fff;color:#5032a5;font-weight:650}
 .tm-tutor-workspace .tcs-tutor-sidebar nav a:not([aria-current]):hover,.tm-tutor-workspace .tcs-sidebar-bottom a:hover,.tm-tutor-workspace .tcs-workspace-brand:hover{background:#ffffff24;text-decoration:none}
 .tm-tutor-workspace .tcs-tutor-sidebar :focus-visible{outline:2px solid #fff;outline-offset:3px}
@@ -55,3 +55,7 @@
     .tm-tutor-workspace .tcs-overview-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:360px){.tm-tutor-workspace .tcs-workspace-top{align-items:flex-start;flex-direction:column}.tm-tutor-workspace .tcs-stats{grid-template-columns:minmax(0,1fr)}}
+
+.tm-tutor-workspace .tcs-icon{flex-shrink:0;object-fit:contain;filter:brightness(0) invert(1)}
+.tm-tutor-workspace .tcs-workspace-brand .tcs-icon{width:24px;height:24px}
+.tm-tutor-workspace .tcs-tutor-sidebar nav a[aria-current="page"] .tcs-icon,.tm-tutor-workspace .tcs-workspace-brand .tcs-icon{filter:none}

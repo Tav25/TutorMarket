@@ -1,7 +1,7 @@
 /*
-Theme Name: TutorMarket — Смелый
-Description: Светлая образовательная тема с фиолетовым акцентом. Оформление и контент без изменения механики Tutor Core System.
-Version: 0.2.1
+Theme Name: MarleVox
+Description: Языковая платформа MarleVox с растровыми иллюстрациями и фиолетовым акцентом.
+Version: 0.3.0
 Requires at least: 6.6
 Requires PHP: 8.3
 Text Domain: tutor-market-theme
@@ -23,3 +23,14 @@ Text Domain: tutor-market-theme
 .profile-background p{font-size:14px;line-height:1.75}
 .tcs-profile-thumbnail{max-width:120px;height:auto;object-fit:cover;border-radius:16px}
 @media(max-width:520px){.profile-identity{flex-direction:column;align-items:start;gap:18px}.profile-identity h1{font-size:32px}}
+
+/* MarleVox raster artwork */
+.brand .brand-mark{width:40px;height:40px;flex-shrink:0;object-fit:contain}
+.hero-art .hero-illustration{display:block;width:100%;height:auto;max-height:500px;object-fit:contain;border-radius:32px}
+.hero-art::before{display:none}
+.hero h1{font-size:clamp(46px,4.6vw,68px)}
+.subject-symbol{font-size:16px;letter-spacing:-.5px}
+.article-cover img,.article-hero img{display:block;width:100%;height:100%;object-fit:cover}
+.nav-toggle img{display:block;width:20px;height:20px}
+@media(max-width:760px){.brand .brand-mark{width:30px;height:30px}.hero-art .hero-illustration{max-height:340px;border-radius:24px}.hero h1{font-size:clamp(42px,8vw,62px)}}
+@media(max-width:350px){.brand .brand-mark{width:27px;height:27px}.hero h1{font-size:39px}}

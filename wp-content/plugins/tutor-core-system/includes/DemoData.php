@@ -167,7 +167,7 @@ final class DemoData {
                 global $wpdb;
                 $ids=['students'=>[],'tutors'=>[]];$manifest=['users'=>[],'profiles'=>[],'bookings'=>[],'slots'=>[],'journal'=>[],'created_at'=>$plan['now']];
                 foreach(['students'=>'tcs_student','tutors'=>'tcs_tutor'] as $group=>$role) foreach($plan[$group] as $row) {
-                    $id=wp_insert_user(['user_login'=>$row['login'],'user_email'=>$row['login'].'@example.invalid','user_pass'=>$password,'display_name'=>$row['name'],'role'=>$role,'user_registered'=>$plan['registered_at'],'description'=>'Вымышленный участник учебного демонабора TutorMarket.']);
+                    $id=wp_insert_user(['user_login'=>$row['login'],'user_email'=>$row['login'].'@example.invalid','user_pass'=>$password,'display_name'=>$row['name'],'role'=>$role,'user_registered'=>$plan['registered_at'],'description'=>'Вымышленный участник учебного демонабора MarleVox.']);
                     if(is_wp_error($id)) throw new \RuntimeException('Не удалось создать демопользователя. Импорт отменён.');
                     $users[]=$id;$userObjects[]=get_userdata($id);$ids[$group][]=$id;$manifest['users'][]=$id;
                     update_user_meta($id,'_tcs_demo_batch',self::TAG);

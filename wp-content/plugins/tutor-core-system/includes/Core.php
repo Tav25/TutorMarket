@@ -16,7 +16,7 @@ final class Core {
             self::repairLocalRewriteRules();
             flush_rewrite_rules(true);
         } catch (\Throwable $e) {
-            wp_die(esc_html('TutorMarket: установка не завершена. Проверьте конфигурацию БД.'), '', ['back_link'=>true]);
+            wp_die(esc_html('MarleVox: установка не завершена. Проверьте конфигурацию БД.'), '', ['back_link'=>true]);
         }
     }
 
@@ -26,7 +26,7 @@ final class Core {
         try { Database::migrate(); }
         catch (\Throwable $e) {
             add_action('admin_notices', static function() {
-                if (current_user_can('manage_options')) echo '<div class="notice notice-error"><p>TutorMarket: ошибка миграции БД. Функции плагина отключены.</p></div>';
+                if (current_user_can('manage_options')) echo '<div class="notice notice-error"><p>MarleVox: ошибка миграции БД. Функции плагина отключены.</p></div>';
             });
             return;
         }
@@ -89,17 +89,17 @@ final class Core {
         if (Auth::role($id,'tutor')) $out.=Profiles::editForm();
         $out.=Schedule::dashboard($id);
         $out.='<p><a href="'.esc_url(home_url('/tutors/')).'">Каталог</a> | <a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></p>';
-        return $out.'<small>TutorMarket '.esc_html(VERSION).'</small>';
+        return $out.'<small>MarleVox '.esc_html(VERSION).'</small>';
     }
 
     public static function adminMenu(): void {
-        add_menu_page('TutorMarket','TutorMarket','manage_options','tcs-admin',[self::class,'adminPage'],'dashicons-welcome-learn-more');
+        add_menu_page('MarleVox','MarleVox','manage_options','tcs-admin',[self::class,'adminPage'],'dashicons-welcome-learn-more');
     }
 
     public static function adminPage(): void {
         if (!current_user_can('manage_options')) return;
         global $wpdb;
-        echo '<div class="wrap"><h1>TutorMarket</h1><p>Версия '.esc_html(VERSION).' / схема '.esc_html((string)get_option('tcs_schema_version')).'</p><table class="widefat"><thead><tr><th>Таблица</th><th>Записей</th></tr></thead><tbody>';
+        echo '<div class="wrap"><h1>MarleVox</h1><p>Версия '.esc_html(VERSION).' / схема '.esc_html((string)get_option('tcs_schema_version')).'</p><table class="widefat"><thead><tr><th>Таблица</th><th>Записей</th></tr></thead><tbody>';
         foreach (Database::TABLES as $suffix) {
             $table=Database::table($suffix);
             $count=$wpdb->get_var("SELECT COUNT(*) FROM $table");

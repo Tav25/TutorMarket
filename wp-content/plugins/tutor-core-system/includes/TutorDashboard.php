@@ -12,26 +12,17 @@ final class TutorDashboard {
         $name=$data['title']?:wp_get_current_user()->display_name;
         $initial=preg_match('/[\\p{L}\\p{N}]/u',$name,$letter)?mb_strtoupper($letter[0],'UTF-8'):'Р';
         $out='<style>'.file_get_contents(dirname(__DIR__).'/assets/tutor-dashboard.css').'</style><div class="tcs-tutor-shell"><aside class="tcs-tutor-sidebar">'
-            .'<a class="tcs-workspace-brand" href="'.esc_url(home_url('/dashboard/')).'">'.self::icon('brand').'<span>TutorMarket</span></a>'
+            .'<a class="tcs-workspace-brand" href="'.esc_url(home_url('/dashboard/')).'">'.self::icon('brand').'<span>MarleVox</span></a>'
             .'<div class="tcs-tutor-identity">'.($photo?:'<span class="tcs-cabinet-initial" aria-hidden="true">'.esc_html($initial).'</span>').'<div><strong>'.esc_html($name).'</strong><small>Кабинет репетитора</small></div></div><nav aria-label="Разделы кабинета репетитора">';
         foreach($tabs as $key=>$label) $out.='<a href="'.esc_url(add_query_arg('tutor_tab',$key,home_url('/dashboard/'))).'" '.($key===$tab?'aria-current="page"':'').'>'.self::icon($key).'<span>'.esc_html($label).'</span></a>';
-        $out.='</nav><div class="tcs-sidebar-bottom"><a href="'.esc_url(home_url('/')).'">'.self::icon('site').'<span>На сайт</span></a><a href="'.esc_url(home_url('/tutors/')).'">'.self::icon('catalog').'<span>Каталог репетиторов</span></a><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">'.self::icon('logout').'<span>Выйти</span></a><small>TutorMarket '.esc_html(VERSION).'</small></div></aside><div class="tcs-tutor-content" id="tcs-workspace-content"><header class="tcs-workspace-top"><h1>'.esc_html($tabs[$tab]).'</h1><span>Минск · UTC+3</span></header>';
+        $out.='</nav><div class="tcs-sidebar-bottom"><a href="'.esc_url(home_url('/')).'">'.self::icon('site').'<span>На сайт</span></a><a href="'.esc_url(home_url('/tutors/')).'">'.self::icon('catalog').'<span>Каталог репетиторов</span></a><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">'.self::icon('logout').'<span>Выйти</span></a><small>MarleVox '.esc_html(VERSION).'</small></div></aside><div class="tcs-tutor-content" id="tcs-workspace-content"><header class="tcs-workspace-top"><h1>'.esc_html($tabs[$tab]).'</h1><span>Минск · UTC+3</span></header>';
         $out.=match($tab) {'profile'=>Profiles::editForm(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
         return $out.'</div></div>';
     }
     private static function icon(string $name): string {
-        $paths=[
-            'brand'=>'<path d="M3 5c4-1.5 7-.8 9 1.2C14 4.2 17 3.5 21 5v14c-4-1.5-7-.8-9 1-2-1.8-5-2.5-9-1zM12 6v14"/>',
-            'overview'=>'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-            'schedule'=>'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>',
-            'lessons'=>'<path d="M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 1 1 0-4h14M8 7h8m-8 4h6"/>',
-            'finance'=>'<path d="M20 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-3M3 7h17a1 1 0 0 1 1 1v8h-6a4 4 0 0 1 0-8zM15 12h1"/>',
-            'profile'=>'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9" r="2.5"/><path d="M7 17a5 5 0 0 1 10 0"/>',
-            'site'=>'<path d="M13 5h6v6M19 5l-9 9M19 13v6H5V5h6"/>',
-            'catalog'=>'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
-            'logout'=>'<path d="M10 17l5-5-5-5M15 12H3M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/>',
-        ];
-        return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'.($paths[$name]??'').'</svg>';
+        $names=['brand','overview','schedule','lessons','finance','profile','site','catalog','logout'];
+        if (!in_array($name,$names,true)) return '';
+        return '<img class="tcs-icon" src="'.esc_url(plugins_url('assets/icon-'.$name.'.png',dirname(__DIR__).'/tutor-core-system.php')).'" width="20" height="20" alt="" aria-hidden="true">';
     }
     private static function date(string $value): string {
         return esc_html((new \DateTimeImmutable($value,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('Europe/Minsk'))->format('d.m.Y H:i'));

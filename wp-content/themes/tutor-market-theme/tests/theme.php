@@ -98,7 +98,9 @@ function language_attributes(){echo 'lang="ru"';}
 function bloginfo($key){echo 'UTF-8';}
 function body_class(){echo 'class="test-preview"';}
 function wp_body_open(){}
-function wp_head(){echo '<title>TutorMarket — проверка оформления</title><link rel="stylesheet" href="http://theme.test/style.css">';}
+function get_theme_file_uri($path){return 'http://theme.test'.$path;}
+function plugins_url($path,$file=''){return 'http://theme.test/plugin/'.$path;}
+function wp_head(){echo '<title>MarleVox — проверка оформления</title><link rel="stylesheet" href="http://theme.test/style.css">';}
 function wp_footer(){echo '<script src="http://theme.test/assets/site.js"></script>';}
 function get_header(){require dirname(__DIR__).'/header.php';}
 function get_footer(){require dirname(__DIR__).'/footer.php';}
@@ -165,4 +167,12 @@ foreach($GLOBALS['posts']as $p)if($p->post_type==='post'&&$p->post_name==='kak-z
 $result=tm_design_install_content();check(in_array('kak-zamechat-progress (существующая запись не принадлежит импорту)',$result['preserved'],true),'unowned slug collision is not overwritten');
 $articles=array_filter($GLOBALS['posts'],static fn($p)=>$p->post_type==='post');check(count($articles)===3,'no duplicate posts after edits and conflicts');
 $GLOBALS['actor']=99;check(tm_design_cabinet_url()==='http://theme.test/market-admin/','owner cabinet link retained');$GLOBALS['actor']=20;check(tm_design_cabinet_url()==='http://theme.test/dashboard/','student cabinet link retained');
+$branding=end($GLOBALS['actions']['admin_init']);
+$GLOBALS['options']['blogname']='TutorMarket';$GLOBALS['options']['blogdescription']='Just another WordPress site';
+$GLOBALS['actor']=20;$branding();check(get_option('blogname')==='TutorMarket','student visit does not migrate site settings');
+$GLOBALS['actor']=99;$branding();check(get_option('blogname')==='MarleVox'&&get_option('marlevox_branding_version')==='1','owner visit upgrades existing site branding');
+check($article->post_title==='Редакторский заголовок','branding upgrade preserves edited article');
+$GLOBALS['options']['blogname']='Моя языковая школа';$branding();check(get_option('blogname')==='Моя языковая школа','repeated owner visit preserves custom site title');
+unset($GLOBALS['options']['marlevox_branding_version']);$branding();check(get_option('blogname')==='Моя языковая школа','first migration also preserves custom site title');
+
 }

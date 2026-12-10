@@ -51,5 +51,5 @@ add_action('admin_notices',static function() {
     if (!current_user_can('manage_options')) return;
     $report=get_option('tm_design_content_report');
     if (!is_array($report) || (empty($report['errors']) && empty($report['preserved']))) return;
-    echo '<div class="notice notice-warning"><p>TutorMarket: часть материалов сохранена без изменений или не импортирована. Подробности — в отчёте запуска scripts/design.ps1. Редакторские изменения не перезаписываются.</p></div>';
+    echo '<div class="notice notice-warning"><p>MarleVox: часть материалов сохранена без изменений или не импортирована. Подробности — в отчёте запуска scripts/design.ps1. Редакторские изменения не перезаписываются.</p></div>';
 });

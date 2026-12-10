@@ -7,7 +7,7 @@
 <a class="skip-link" href="#main-content">Перейти к содержимому</a>
 <header class="site-header">
     <div class="container header-inner">
-        <a class="brand" href="<?php echo esc_url(home_url('/')); ?>" aria-label="TutorMarket — главная"><?php echo tm_design_mark(); ?><span>Tutor<span>Market</span></span></a>
+        <a class="brand" href="<?php echo esc_url(home_url('/')); ?>" aria-label="MarleVox — главная"><?php echo tm_design_mark(); ?><span>Marle<span>Vox</span></span></a>
         <nav class="main-nav" id="main-navigation" aria-label="Главное меню">
             <a href="<?php echo esc_url(home_url('/tutors/')); ?>" <?php if (is_page('tutors') || is_singular('tutor_profile')) echo 'aria-current="page"'; ?>>Репетиторы</a>
             <a href="<?php echo esc_url(home_url('/articles/')); ?>" <?php if (is_page('articles') || is_singular('post')) echo 'aria-current="page"'; ?>>Статьи</a>
@@ -20,7 +20,7 @@
                 <a class="text-link" href="<?php echo esc_url(home_url('/register/')); ?>">Регистрация</a>
                 <a class="button button-small" href="<?php echo esc_url(home_url('/login/')); ?>">Войти</a>
             <?php endif; ?>
-            <button type="button" class="nav-toggle" aria-label="Открыть меню" aria-controls="main-navigation" aria-expanded="false"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+            <button type="button" class="nav-toggle" aria-label="Открыть меню" aria-controls="main-navigation" aria-expanded="false"><img src="<?php echo esc_url(get_theme_file_uri('/assets/menu.png')); ?>" width="20" height="20" alt=""></button>
         </div>
     </div>
 </header>

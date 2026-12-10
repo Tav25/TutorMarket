@@ -69,7 +69,7 @@ final class LocalPerformance {
             header('Server-Timing: shutdown;dur='.number_format($shutdown,2,'.','').', php_end;dur='.number_format($duration,2,'.',''),false);
         }
         // No usernames, passwords, cookies, request bodies, or URLs in diagnostics.
-        error_log(sprintf('[TutorMarket perf] php_end=%.2fms shutdown=%.2fms redirect_tail=%.2fms cron_callbacks_removed=%d', $duration,$shutdown,$tail,self::$cronRemoved));
+        error_log(sprintf('[MarleVox perf] php_end=%.2fms shutdown=%.2fms redirect_tail=%.2fms cron_callbacks_removed=%d', $duration,$shutdown,$tail,self::$cronRemoved));
     }
 
     public static function timing(string $location): string {

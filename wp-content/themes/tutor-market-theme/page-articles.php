@@ -4,7 +4,7 @@ $articles=new WP_Query(['post_type'=>'post','post_status'=>'publish','category_n
 ?>
 <header class="container page-heading">
     <nav class="breadcrumb" aria-label="Хлебные крошки"><a href="<?php echo esc_url(home_url('/')); ?>">Главная</a> <span aria-hidden="true">/</span> Статьи</nav>
-    <p class="eyebrow">Делаем обучение понятнее</p><h1>Полезно знать</h1><p>Как выбрать преподавателя, подготовиться к занятию и заметить свой прогресс. Коротко и по делу.</p>
+    <p class="eyebrow">Изучаем языки вместе</p><h1>Полезно знать</h1><p>Как выбрать преподавателя, подготовиться к занятию и заметить свой прогресс. Коротко и по делу.</p>
 </header>
 <div class="container page-body">
     <div class="article-topic-bar"><span class="chip">Обучение онлайн</span><span>Выбор преподавателя · Подготовка · Учебные привычки</span></div>
