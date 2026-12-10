@@ -10,11 +10,11 @@ final class Planner {
     }
 
     public static function widget(string $mode,int $tutor=0): string {
-        if ($mode!=='public' && (!in_array($mode,['student','tutor'],true) || !Auth::role(get_current_user_id(),$mode))) return '';
+        if ($mode==='admin' ? !AdminPanel::allowed() : ($mode!=='public' && (!in_array($mode,['student','tutor'],true) || !Auth::role(get_current_user_id(),$mode)))) return '';
         $config=['mode'=>$mode,'tutor'=>$tutor,'endpoint'=>wp_make_link_relative(admin_url('admin-ajax.php')),
             'nonce'=>wp_create_nonce('mv_calendar'),'bookingNonce'=>wp_create_nonce('tcs_schedule'),
             'canBook'=>Auth::role(get_current_user_id(),'student'),'login'=>home_url('/login/'),
-            'lessons'=>Dashboard::link($mode==='tutor'?'tutor':'student','lessons')];
+            'lessons'=>$mode==='admin'?AdminPanel::url('lessons'):Dashboard::link($mode==='tutor'?'tutor':'student','lessons'),'lessonParam'=>$mode==='admin'?'id':'lesson_id','lessonHash'=>$mode==='admin'?'aw-lesson-':'mv-lesson-'];
         return '<div class="mv-planner" data-planner="'.esc_attr(wp_json_encode($config)).'">'
             .'<p class="mv-planner-loading" role="status">Загружаем календарь…</p><noscript>Для календаря включите JavaScript. Время в списке занятий ниже указано в UTC.</noscript></div>'
             .'<link rel="stylesheet" href="'.esc_url(plugins_url('assets/planner.css',dirname(__DIR__).'/tutor-core-system.php')).'?v='.VERSION.'">'
@@ -29,9 +29,10 @@ final class Planner {
 
     public static function feed(string $mode,int $tutor,string $from,string $until): array {
         global $wpdb;
-        if (!in_array($mode,['public','student','tutor'],true)) throw new \RuntimeException('Неизвестный календарь.');
+        if (!in_array($mode,['public','student','tutor','admin'],true)) throw new \RuntimeException('Неизвестный календарь.');
         $user=get_current_user_id();
-        if ($mode!=='public' && !Auth::role($user,$mode)) throw new \RuntimeException('Этот календарь вам недоступен.');
+        if($mode==='admin'){if(!AdminPanel::allowed())throw new \RuntimeException('Нет доступа к расписанию преподавателя.');$target=get_userdata($tutor);if(!$target||!in_array('tcs_tutor',(array)$target->roles,true))throw new \RuntimeException('Преподаватель не найден.');}
+        if ($mode!=='public' && $mode!=='admin' && !Auth::role($user,$mode)) throw new \RuntimeException('Этот календарь вам недоступен.');
         $from=self::utc($from);$until=self::utc($until);
         $span=strtotime($until.' UTC')-strtotime($from.' UTC');
         if ($span<=0 || $span>49*86400) throw new \RuntimeException('Выберите период до семи недель.');
@@ -56,11 +57,12 @@ final class Planner {
                 }
             }
         } else {
-            if ($mode==='tutor') foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $slots WHERE tutor_id=%d AND status='free' AND $range AND start_at>%s ORDER BY start_at",$user,Database::now())) as $row) $events[]=self::event($row,'free','Свободно',(int)$row->id);
-            $field=$mode==='tutor'?'tutor_id':'student_id';
-            foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE $field=%d AND $range ORDER BY start_at",$user)) as $row) {
-                $person=get_userdata((int)($mode==='tutor'?$row->student_id:$row->tutor_id));
-                $title=$person?$person->display_name:($mode==='tutor'?'Ученик':'Преподаватель');
+            $owner=$mode==='admin'?$tutor:$user;
+            if ($mode==='tutor'||$mode==='admin') foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $slots WHERE tutor_id=%d AND status='free' AND $range AND start_at>%s ORDER BY start_at",$owner,Database::now())) as $row) $events[]=self::event($row,'free','Свободно',(int)$row->id);
+            $field=$mode==='student'?'student_id':'tutor_id';
+            foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE $field=%d AND $range ORDER BY start_at",$owner)) as $row) {
+                $person=get_userdata((int)($mode!=='student'?$row->student_id:$row->tutor_id));
+                $title=$person?$person->display_name:($mode!=='student'?'Ученик':'Преподаватель');
                 $event=self::event($row,$row->booking_status,$title,0);
                 $event['booking']=(int)$row->id;$event['topic']=(string)$row->topic;
                 $event['price']=Wallet::money((int)$row->price_cents).' USD';$events[]=$event;

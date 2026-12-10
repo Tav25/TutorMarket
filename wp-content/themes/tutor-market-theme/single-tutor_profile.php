@@ -2,7 +2,7 @@
 <header class="container page-heading"><nav class="breadcrumb" aria-label="Хлебные крошки"><a href="<?php echo esc_url(home_url('/tutors/')); ?>">Репетиторы</a> <span aria-hidden="true">/</span> <?php the_title(); ?></nav></header>
 <div class="container page-body profile-layout">
     <article class="profile-panel">
-        <p class="eyebrow">Ваш преподаватель онлайн</p><div class="profile-identity"><?php if (has_post_thumbnail($current->ID)) echo get_the_post_thumbnail($current->ID,'medium',['class'=>'profile-portrait','alt'=>'Фотография преподавателя']); ?><h1><?php the_title(); ?></h1></div>
+        <p class="eyebrow">Ваш преподаватель онлайн</p><div class="profile-identity"><?php echo \TutorMarket\Profiles::photoHtml((int)$current->ID,'profile-portrait'); ?><h1><?php the_title(); ?></h1></div>
         <?php echo \TutorMarket\LanguageProfiles::details((int)$current->ID,true); ?>
         <?php $education=(string)get_post_meta($current->ID,'_tcs_education',true);$experience=(string)get_post_meta($current->ID,'_tcs_experience',true); ?>
         <?php if ($education!=='' || $experience!==''): ?><section class="profile-background">

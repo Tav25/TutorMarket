@@ -1,7 +1,7 @@
 /*
 Theme Name: MarleVox
 Description: Языковая платформа MarleVox с растровыми иллюстрациями и фиолетовым акцентом.
-Version: 0.8.0
+Version: 0.9.0
 Requires at least: 6.6
 Requires PHP: 8.3
 Text Domain: tutor-market-theme
@@ -53,3 +53,5 @@ Text Domain: tutor-market-theme
 @media(max-width:430px){.tm-catalog>.mv-catalog-filters{grid-template-columns:1fr}.mv-filter-actions{flex-wrap:wrap}.mv-filter-actions button{width:100%!important}.mv-filter-heading span{font-size:11px}}
 
 .mv-package-form{padding:20px;margin:20px 0;background:#faf8ff;border:1px solid var(--line);border-radius:14px}.mv-package-form label,.profile-panel .tcs-schedule>label{display:grid;gap:8px;margin:16px 0;font-size:13px;font-weight:550}.mv-package-form select,.profile-panel .tcs-schedule select,.profile-panel .tcs-schedule textarea{width:100%;min-width:0}.mv-package-form button{margin-top:12px}.mv-package-form [data-package-total]{color:#5032a5;font-weight:600;font-size:14px}.mv-package-form [role=status]:not(:empty){margin-top:16px;font-size:13px}.mv-reviews article{padding:18px 0;border-top:1px solid var(--line);font-size:14px}.mv-review-text{line-height:1.8;overflow-wrap:anywhere}time[data-local-time]{font-variant-numeric:tabular-nums}
+
+.tutor-avatar{--mv-portrait-size:100%}.tutor-avatar .tm-avatar-photo{display:block;width:100%;height:100%;object-fit:cover}.profile-portrait.mv-demo-portrait{--mv-portrait-size:120px;border-radius:20px}.tm-catalog .tcs-profile-thumbnail.mv-demo-portrait{--mv-portrait-size:88px;border-radius:20px}

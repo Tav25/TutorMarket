@@ -78,7 +78,7 @@ final class Profiles {
     }
     public static function photoHtml(int $profile,string $class='tcs-profile-thumbnail'): string {
         $photo=(int)get_post_thumbnail_id($profile);
-        return $photo?wp_get_attachment_image($photo,'medium',false,['class'=>$class,'alt'=>'Фотография преподавателя '.get_post_field('post_title',$profile),'loading'=>'lazy']):'';
+        return $photo?wp_get_attachment_image($photo,'medium',false,['class'=>$class,'alt'=>'Фотография преподавателя '.get_post_field('post_title',$profile),'loading'=>'lazy']):TutorPhotos::demoHtml($profile,$class);
     }
     public static function editForm(): string {
         $user=get_current_user_id();$id=self::profileId($user);$post=$id?get_post($id):null;$data=self::values($user);

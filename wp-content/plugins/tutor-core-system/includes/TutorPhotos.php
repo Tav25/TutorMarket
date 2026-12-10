@@ -29,6 +29,18 @@ final class TutorPhotos {
         $image=wp_getimagesize($path);
         if (!$image || min($image[0],$image[1])<200 || max($image[0],$image[1])>3000) throw new \RuntimeException('Размер изображения: от 200×200 до 3000×3000 пикселей.');
     }
+    public static function demoIndex(int $profile): ?int {
+        $post=get_post($profile);if(!$post || get_post_meta($profile,'_tcs_demo_batch',true)!=='tm-demo-v1')return null;
+        $user=get_userdata((int)$post->post_author);
+        if(!$user || get_user_meta($user->ID,'_tcs_demo_batch',true)!=='tm-demo-v1' || !preg_match('/^tm_demo_tutor_(0[1-9]|1[0-2])$/D',$user->user_login,$match))return null;
+        return (int)$match[1]-1;
+    }
+    public static function demoHtml(int $profile,string $class): string {
+        $index=self::demoIndex($profile);if($index===null)return '';
+        $x=($index%4)*100/3;$y=intdiv($index,4)*50;
+        $style='display:inline-block;width:var(--mv-portrait-size,96px);height:var(--mv-portrait-size,96px);flex-shrink:0;background-image:url('.plugins_url('assets/demo-tutors.png',dirname(__DIR__).'/tutor-core-system.php').');background-size:400% 300%;background-position:'.$x.'% '.$y.'%;background-repeat:no-repeat;';
+        return '<span class="'.esc_attr($class).' mv-demo-portrait" role="img" aria-label="'.esc_attr('Демонстрационный портрет: '.get_post_field('post_title',$profile)).'" style="'.esc_attr($style).'"></span>';
+    }
     public static function upload(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте загрузку фотографии в анкете.'],405);
         if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile_photo','nonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);

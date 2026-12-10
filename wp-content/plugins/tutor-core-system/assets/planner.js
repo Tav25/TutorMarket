@@ -36,7 +36,7 @@
         build() {
             const r=this.root;r.replaceChildren();
             const head=el('div','mv-cal-head'),heading=el('div');
-            heading.append(el('p','mv-cal-eyebrow',this.config.mode==='tutor'?'ВАШЕ РАСПИСАНИЕ':this.config.mode==='student'?'ВАШ УЧЕБНЫЙ КАЛЕНДАРЬ':'ВЫБЕРИТЕ ВРЕМЯ'));
+            heading.append(el('p','mv-cal-eyebrow',this.config.mode==='tutor'?'ВАШЕ РАСПИСАНИЕ':this.config.mode==='student'?'ВАШ УЧЕБНЫЙ КАЛЕНДАРЬ':this.config.mode==='admin'?'РАСПИСАНИЕ ПРЕПОДАВАТЕЛЯ':'ВЫБЕРИТЕ ВРЕМЯ'));
             this.title=el('h3','mv-cal-title');heading.append(this.title);head.append(heading);
             const views=el('div','mv-cal-segment');views.setAttribute('aria-label','Вид календаря');this.views={};
             for(const [key,text] of Object.entries({day:'День',week:'Неделя',month:'Месяц'})) {
@@ -271,9 +271,10 @@
                 finally{inFlight=false;submit.disabled=false;}
             });
         }
-        lessonLink(id) {const url=new URL(this.config.lessons,location.href);url.searchParams.set('lesson_id',id);url.hash='mv-lesson-'+id;return url.href;}
+        lessonLink(id) {const url=new URL(this.config.lessons,location.href);url.searchParams.set(this.config.lessonParam||'lesson_id',id);url.hash=(this.config.lessonHash||'mv-lesson-')+id;return url.href;}
         chooseEvent(event) {
             if(event.status==='free') {
+                if(this.config.mode==='admin'){this.open('Свободный час');this.dialog.append(this.selectedTimes([event]),el('p','','Время доступно для записи учеников.'));return;}
                 if(this.config.mode==='tutor')this.editDialog('remove',[event.slot],[event]);
                 else if(this.isFree(event))this.bookDialog([event]);else this.status.textContent='В это время у вас уже есть занятие.';
                 return;
@@ -306,6 +307,6 @@
             });
         }
     }
-    function init(){document.querySelectorAll('[data-planner]').forEach(root=>{if(mounted.has(root))return;mounted.add(root);new Planner(root);});}
+    function init(){document.querySelectorAll('[data-planner]').forEach(root=>{if(mounted.has(root))return;const closed=root.closest('details:not([open])');if(closed){if(root.dataset.awaitingOpen)return;root.dataset.awaitingOpen='1';const open=()=>{if(closed.open){closed.removeEventListener('toggle',open);delete root.dataset.awaitingOpen;init();}};closed.addEventListener('toggle',open);return;}mounted.add(root);new Planner(root);});}
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

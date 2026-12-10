@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.8.0';
+const TM_DESIGN_VERSION='0.9.0';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 
@@ -56,7 +56,7 @@ function tm_design_tutor_card(\WP_Post $post): void {
     ?>
     <article class="tutor-card">
         <div class="tutor-card-top">
-            <div class="tutor-avatar" aria-hidden="true"><?php if (has_post_thumbnail($post->ID)) echo get_the_post_thumbnail($post->ID,'thumbnail',['alt'=>'']); else echo esc_html(tm_design_initial($post->post_title)); ?></div>
+            <div class="tutor-avatar" aria-hidden="true"><?php $photo=\TutorMarket\Profiles::photoHtml((int)$post->ID,'tm-avatar-photo');if($photo)echo $photo;else echo esc_html(tm_design_initial($post->post_title)); ?></div>
             <div><h3><a href="<?php echo esc_url(get_permalink($post)); ?>"><?php echo esc_html($post->post_title); ?></a></h3><span class="muted"><small>Онлайн-репетитор</small></span></div>
         </div>
         <?php echo \TutorMarket\LanguageProfiles::details((int)$post->ID); ?>

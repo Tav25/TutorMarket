@@ -113,6 +113,7 @@ require __DIR__.'/../includes/Finance.php';
 require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/DemoData.php';
 require __DIR__.'/../includes/AdminHistory.php';
+require __DIR__.'/../includes/AdminTeaching.php';
 require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 function check($condition,$name){if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
