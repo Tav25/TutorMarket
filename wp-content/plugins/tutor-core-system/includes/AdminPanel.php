@@ -61,6 +61,7 @@ final class AdminPanel {
                 $reason=sanitize_textarea_field(Auth::value('reason'));
                 if ($op==='reject' && ($reason==='' || preg_match_all('/./us',$reason)>500)) throw new \RuntimeException('Укажите причину отклонения (до 500 символов).');
                 if ($op==='approve' && (!Auth::role((int)$post->post_author,'tutor') || get_user_meta((int)$post->post_author,'_tcs_suspended',true))) throw new \RuntimeException('Нельзя одобрить анкету приостановленного пользователя или пользователя без роли репетитора.');
+                if ($op==='approve' && self::profileProblems($post)) throw new \RuntimeException('Заполните обязательные поля анкеты перед публикацией.');
                 $result=wp_update_post(['ID'=>$id,'post_status'=>$op==='approve'?'publish':'draft'],true);
                 if (is_wp_error($result)) throw new \RuntimeException('Не удалось изменить анкету.');
                 update_post_meta($id,'_tcs_moderation_reason',$op==='reject'?$reason:'');
@@ -153,168 +154,199 @@ final class AdminPanel {
     }
 
     private static function state(string $value): string {
-        return esc_html(['pending'=>'На модерации','publish'=>'Опубликована','draft'=>'Черновик / отклонена','scheduled'=>'Запланировано','completed'=>'Проведено','cancelled'=>'Отменено','disputed'=>'Спор','held'=>'В резерве','released'=>'Начислено','refunded'=>'Возвращено','unpaid'=>'Без оплаты','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат остатка','reversal'=>'Обратное начисление'][$value]??$value);
+        return esc_html(['pending'=>'На модерации','publish'=>'Опубликована','draft'=>'Черновик / отклонена','scheduled'=>'Запланировано','completed'=>'Проведено','cancelled'=>'Отменено','disputed'=>'Спор','held'=>'В резерве','released'=>'Начислено','refunded'=>'Возвращено','unpaid'=>'Без оплаты','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат остатка','reversal'=>'Исправление начисления','active'=>'Активен','suspended'=>'Доступ приостановлен','open'=>'Открыт','closed'=>'Закрыт'][$value]??$value);
     }
 
+    public static function url(string $tab,array $args=[]): string {
+        return add_query_arg(array_merge(['tab'=>$tab],$args),home_url('/market-admin/'));
+    }
+    private static function link(string $tab,string $label,array $args=[],string $class=''): string {
+        return '<a class="'.esc_attr($class).'" href="'.esc_url(self::url($tab,$args)).'">'.esc_html($label).'</a>';
+    }
+    private static function person(int $id): string {
+        $user=get_userdata($id);
+        return self::link('users',$user?$user->display_name:'Удалённый пользователь',['id'=>$id]).'<small class="aw-id">#'.$id.'</small>';
+    }
+    private static function badge(string $state,string $label=''): string {
+        return '<span class="aw-badge aw-state-'.esc_attr(sanitize_key($state)).'">'.($label!==''?esc_html($label):self::state($state)).'</span>';
+    }
+    private static function empty(string $text): string {return '<div class="aw-empty"><h2>Ничего не найдено</h2><p>'.esc_html($text).'</p></div>';}
+    private static function countLine(int $total): string {return '<p class="aw-count">Найдено: <strong>'.$total.'</strong></p>';}
+    private static function filter(string $tab,string $body): string {
+        return '<form class="tm-filter" method="get" action="'.esc_url(home_url('/market-admin/')).'"><input type="hidden" name="tab" value="'.$tab.'"><input type="hidden" name="tz" value="'.esc_attr(self::queryValue('tz')?:'UTC').'">'.$body.'<button>Применить</button>'.self::link($tab,'Сбросить',[],'aw-reset').'</form>';
+    }
+    private static function input(string $name,string $label,string $type='text',string $placeholder=''): string {
+        return '<label>'.esc_html($label).'<input type="'.$type.'" name="'.$name.'" value="'.esc_attr(self::queryValue($name)).'" placeholder="'.esc_attr($placeholder).'"></label>';
+    }
+    private static function select(string $name,string $label,array $options): string {
+        $out='<label>'.esc_html($label).'<select name="'.$name.'">';foreach($options as $value=>$text)$out.='<option value="'.esc_attr($value).'" '.selected(self::queryValue($name),(string)$value,false).'>'.esc_html($text).'</option>';return $out.'</select></label>';
+    }
+    private static function dates(): string {return self::input('from','С даты','date').self::input('until','По дату','date');}
+    private static function dateWhere(string $column): string {
+        global $wpdb;$where='';
+        try {$zone=new \DateTimeZone(self::queryValue('tz')?:'UTC');}catch(\Throwable){$zone=new \DateTimeZone('UTC');}
+        foreach(['from','until']as$key){$value=self::queryValue($key);if($value==='')continue;
+            $date=\DateTimeImmutable::createFromFormat('!Y-m-d',$value,$zone);
+            if(!$date||$date->format('Y-m-d')!==$value)throw new \RuntimeException('Укажите корректные даты фильтра.');
+            if($key==='until')$date=$date->modify('+1 day');
+            $where.=$wpdb->prepare(' AND '.$column.($key==='from'?'>=%s':'<%s'),$date->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+        }
+        if(self::queryValue('from')!==''&&self::queryValue('until')!==''&&self::queryValue('from')>self::queryValue('until'))throw new \RuntimeException('Начальная дата должна быть не позже конечной.');
+        return $where;
+    }
+    private static function foundUsers(string $search): array {
+        if($search==='')return [];
+        $query=new \WP_User_Query(['number'=>-1,'fields'=>'ID','search'=>'*'.$search.'*','search_columns'=>['display_name','user_login','user_email'],'count_total'=>false]);
+        $ids=array_map('intval',$query->get_results());if(ctype_digit($search))$ids[]=(int)$search;return array_values(array_unique(array_filter($ids)));
+    }
+    private static function participantWhere(string $column='both'): string {
+        global $wpdb;$user=absint(self::queryValue('user'));$q=self::queryValue('q');
+        if(!$user&&$q==='')return '';$ids=$user?[$user]:self::foundUsers($q);if(!$ids)return ' AND 1=0';$in=implode(',',$ids);
+        return $column==='both'?" AND (student_id IN ($in) OR tutor_id IN ($in))":" AND $column IN ($in)";
+    }
+    private static function stat(string $label,string $value,string $hint='',string $href=''): string {
+        $body='<span>'.esc_html($label).'</span><strong>'.esc_html($value).'</strong><small>'.esc_html($hint).'</small>';
+        return $href!==''?'<a class="aw-stat" href="'.esc_url($href).'">'.$body.'</a>':'<div class="aw-stat">'.$body.'</div>';
+    }
     private static function overview(): string {
-        global $wpdb;
-        $b=Database::table('bookings'); $j=Database::table('wallet_transactions');
-        $users=count_users();
-        $roleCounts=$users['avail_roles']??[];
-        $counts=wp_count_posts('tutor_profile');
-        $items=[
-            'Ученики'=>(string)($roleCounts['tcs_student']??0),
-            'Репетиторы'=>(string)($roleCounts['tcs_tutor']??0),
-            'Анкеты на модерации'=>(string)($counts->pending??0),
-            'Всего занятий'=>(string)$wpdb->get_var("SELECT COUNT(*) FROM $b"),
-            'Открытые споры'=>(string)$wpdb->get_var("SELECT COUNT(*) FROM $b WHERE booking_status='disputed'"),
-            'В резерве, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE payment_status='held'")),
-            'Начислено репетиторам, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(CASE WHEN entry_type='release' THEN amount_cents ELSE -amount_cents END),0) FROM $j WHERE entry_type IN ('release','reversal')")),
-            'Возвращено ученикам, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE entry_type='refund'")),
-        ];
-        $out='<div class="tm-cards">';
-        foreach ($items as $label=>$value) $out.='<article class="tm-card"><p>'.esc_html($label).'</p><strong>'.esc_html($value).'</strong></article>';
-        return $out.'</div><section class="tm-card"><h2>Работа маркетплейса</h2><p>Начните с анкет на модерации и открытых споров. Все суммы относятся к учебному демобалансу.</p><p><a class="tm-link" href="'.esc_url(add_query_arg('tab','profiles',home_url('/market-admin/'))).'">Перейти к модерации →</a></p></section>';
-    }
-
-    private static function profiles(): string {
-        $status=self::queryValue('status');
-        if (!in_array($status,['pending','publish','draft','all'],true)) $status='pending';
-        $query=new \WP_Query(['post_type'=>'tutor_profile','post_status'=>$status==='all'?['pending','publish','draft']:$status,
-            'posts_per_page'=>20,'paged'=>self::pageNumber(),'s'=>self::queryValue('q'),'orderby'=>'modified','order'=>'DESC']);
-        $out='<form class="tm-filter" method="get"><input type="hidden" name="tab" value="profiles"><label>Статус <select name="status">';
-        foreach (['pending'=>'На модерации','publish'=>'Опубликованы','draft'=>'Черновики / отклонены','all'=>'Все'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($status,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><label>Поиск <input name="q" value="'.esc_attr(self::queryValue('q')).'" placeholder="Имя или описание"></label><button>Показать</button></form>';
-        if (!$query->posts) $out.='<p class="tm-empty">Анкет с такими условиями нет.</p>';
-        foreach ($query->posts as $post) {
-            $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
-            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(Profiles::rate((int)$post->ID)).' USD/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Языки: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
-            if (class_exists(Profiles::class)) $out.=Profiles::photoHtml((int)$post->ID);
-            if (class_exists(LanguageProfiles::class)) $out.=LanguageProfiles::details((int)$post->ID,true);
-            $education=(string)get_post_meta($post->ID,'_tcs_education',true);
-            $experience=(string)get_post_meta($post->ID,'_tcs_experience',true);
-            if ($education!=='') $out.='<p><strong>Образование:</strong> '.nl2br(esc_html($education)).'</p>';
-            if ($experience!=='') $out.='<p><strong>Опыт:</strong> '.(int)$experience.' полных лет</p>';
-            $body='<input type="hidden" name="profile" value="'.(int)$post->ID.'"><input type="hidden" name="expected" value="'.esc_attr($post->post_status).'"><input type="hidden" name="revision" value="'.esc_attr(self::revision($post)).'">';
-            if ($post->post_status!=='publish') $out.=self::form('approve',$body.'<button>Одобрить и опубликовать</button>');
-            $out.=self::form('reject',$body.'<label>Причина отклонения <textarea name="reason" required maxlength="500" rows="2"></textarea></label><button class="tm-secondary">'.($post->post_status==='publish'?'Снять с публикации':'Отклонить анкету').'</button>');
-            $out.='</article>';
-        }
-        return $out.self::pager((int)$query->found_posts);
-    }
-
-    private static function users(): string {
-        $search=self::queryValue('q');
-        $role=self::queryValue('role');
-        $args=['number'=>20,'paged'=>self::pageNumber(),'orderby'=>'registered','order'=>'DESC',
-            'role__in'=>['tcs_student','tcs_tutor','tcs_manager','administrator'],'count_total'=>true];
-        if (in_array($role,['tcs_student','tcs_tutor','tcs_manager'],true)) $args['role__in']=[$role];
-        if ($search!=='') {$args['search']='*'.$search.'*';$args['search_columns']=['user_login','user_email','display_name'];}
-        $query=new \WP_User_Query($args);
-        $out='<form class="tm-filter" method="get"><input type="hidden" name="tab" value="users"><label>Поиск <input name="q" placeholder="Логин, имя или email" value="'.esc_attr($search).'"></label><label>Роль <select name="role">';
-        foreach ([''=>'Все','tcs_student'=>'Ученики','tcs_tutor'=>'Репетиторы','tcs_manager'=>'Администраторы маркетплейса'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($role,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><button>Найти</button></form>';
-        if (!$query->get_results()) $out.='<p class="tm-empty">Пользователи не найдены.</p>';
-        foreach ($query->get_results() as $user) {
-            $roles=[];
-            foreach (['tcs_student'=>'Ученик','tcs_tutor'=>'Репетитор','tcs_manager'=>'Администратор маркетплейса','administrator'=>'Владелец / технический администратор'] as $key=>$label) if (in_array($key,$user->roles,true)) $roles[]=$label;
-            $suspended=(bool)get_user_meta($user->ID,'_tcs_suspended',true);
-            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($user->display_name).'</h2><span class="tm-badge">'.($suspended?'Доступ приостановлен':'Активен').'</span></div><p>#'.(int)$user->ID.' · '.esc_html($user->user_login).' · '.esc_html($user->user_email).'</p><p>'.esc_html(implode(', ',$roles)).'</p>';
-            if ($suspended) $out.='<p>Причина: '.esc_html(get_user_meta($user->ID,'_tcs_suspension_reason',true)).'</p>';
-            $body='<input type="hidden" name="user" value="'.(int)$user->ID.'">';
-            if ($user->ID!==get_current_user_id() && !user_can($user,'manage_options')) {
-                if (current_user_can('manage_options')) $out.=self::form(in_array('tcs_manager',$user->roles,true)?'revoke_manager':'grant_manager',$body.'<button class="tm-secondary">'.(in_array('tcs_manager',$user->roles,true)?'Снять права администратора маркетплейса':'Назначить администратором маркетплейса').'</button>');
-                if (!user_can($user,'tcs_manage')) {
-                    $out.=self::form($suspended?'restore':'suspend',$body.($suspended?'':'<label>Причина приостановки <textarea name="reason" required maxlength="500" rows="2"></textarea></label>').'<button class="tm-secondary">'.($suspended?'Возобновить доступ':'Приостановить доступ').'</button>');
-                }
-            }
-            $out.='</article>';
-        }
-        return $out.self::pager((int)$query->get_total());
-    }
-
-    private static function lessons(): string {
-        global $wpdb;
-        $table=Database::table('bookings');
-        $status=self::queryValue('status');
-        $where='1=1';
-        if (in_array($status,['scheduled','completed','cancelled','disputed'],true)) $where=$wpdb->prepare('booking_status=%s',$status);
-        $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where");
-        $offset=(self::pageNumber()-1)*20;
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY start_at DESC LIMIT 20 OFFSET %d",$offset));
-        $out='<form class="tm-filter" method="get"><input type="hidden" name="tab" value="lessons"><label>Статус <select name="status">';
-        foreach ([''=>'Все','scheduled'=>'Запланированы','completed'=>'Проведены','cancelled'=>'Отменены','disputed'=>'Споры'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($status,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Занятие</th><th>Ученик</th><th>Репетитор</th><th>Статус</th><th>Оплата</th><th>USD</th></tr></thead><tbody>';
-        foreach ($rows as $row) $out.='<tr><td>#'.(int)$row->id.'<br>'.self::date($row->start_at).'</td><td>'.self::name((int)$row->student_id).'</td><td>'.self::name((int)$row->tutor_id).'</td><td>'.self::state($row->booking_status).'</td><td>'.self::state($row->payment_status).'</td><td>'.esc_html(Wallet::money((int)$row->price_cents)).'</td></tr>';
-        if (!$rows) $out.='<tr><td colspan="6">Занятий пока нет.</td></tr>';
-        return $out.'</tbody></table></div>'.self::pager($total);
-    }
-
-    private static function finance(): string {
-        global $wpdb;
-        $table=Database::table('wallet_transactions');
-        $type=self::queryValue('type');
-        $user=absint(self::queryValue('user'));
-        $where='1=1';
-        if (in_array($type,['topup','hold','release','refund','package_buy','package_refund','reversal'],true)) $where.=$wpdb->prepare(' AND entry_type=%s',$type);
-        if ($user) $where.=$wpdb->prepare(' AND user_id=%d',$user);
-        $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where");
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",(self::pageNumber()-1)*20));
-        $out='<p class="tm-note">Операции с учебным демобалансом. Прямое редактирование остатков не требуется: каждое движение связано с пополнением или занятием.</p><form class="tm-filter" method="get"><input type="hidden" name="tab" value="finance"><label>Операция <select name="type">';
-        foreach ([''=>'Все','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат остатка','reversal'=>'Обратное начисление'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($type,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><label>ID пользователя <input name="user" type="number" min="1" value="'.($user?:'').'"></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Дата</th><th>Пользователь</th><th>Операция</th><th>Занятие</th><th>Сумма, USD</th><th>Остаток, USD</th></tr></thead><tbody>';
-        foreach ($rows as $row) $out.='<tr><td>'.self::date($row->created_at).'</td><td>'.self::name((int)$row->user_id).'</td><td>'.self::state($row->entry_type).'</td><td>'.($row->booking_id?'#'.(int)$row->booking_id:'—').'</td><td>'.esc_html(Wallet::money((int)$row->amount_cents)).'</td><td>'.esc_html($row->balance_after_cents===null?'—':Wallet::money((int)$row->balance_after_cents)).'</td></tr>';
-        if (!$rows) $out.='<tr><td colspan="6">Операций пока нет.</td></tr>';
-        return $out.'</tbody></table></div>'.self::pager($total);
-    }
-
-    public static function document(): string {
-        if (!self::allowed()) return '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Нет доступа</title><h1>Нет доступа</h1><p>Этот кабинет доступен только администраторам маркетплейса.</p><a href="'.esc_url(home_url('/dashboard/')).'">В личный кабинет</a></html>';
-        $tabs=['overview'=>'Обзор','profiles'=>'Модерация анкет','users'=>'Пользователи','lessons'=>'Занятия','finance'=>'Финансы','disputes'=>'Споры'];
-        if (current_user_can('manage_options') && class_exists(DemoData::class)) $tabs['demo']='Демоданные';
-        $tab=self::queryValue('tab');
-        if (!isset($tabs[$tab])) $tab='overview';
-        $installError=(string)get_option('tcs_coursework_error_v1');
-        $content=match($tab) {'profiles'=>self::profiles(),'users'=>self::users(),'lessons'=>self::lessons(),'finance'=>self::finance(),'disputes'=>self::disputes(),'demo'=>DemoData::page(),default=>self::overview()};
-        if ($installError!=='') $content='<section class="tm-card" role="alert"><h2>Заполнение сайта</h2><p>'.esc_html($installError).'</p><p>Обновите страницу через минуту для повторной попытки.</p></section>'.$content;
-        $out='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.esc_html($tabs[$tab]).' — MarleVox</title><style>'.self::styles().'</style></head><body><div class="tm-shell"><aside class="tm-sidebar"><a class="tm-brand" href="'.esc_url(home_url('/market-admin/')).'">MarleVox<span>УПРАВЛЕНИЕ</span></a><nav aria-label="Разделы управления">';
-        foreach ($tabs as $key=>$label) $out.='<a '.($key===$tab?'aria-current="page"':'').' href="'.esc_url(add_query_arg('tab',$key,home_url('/market-admin/'))).'">'.esc_html($label).'</a>';
-        $out.='</nav><div class="tm-sidebar-bottom"><a href="'.esc_url(home_url('/tutors/')).'">Открыть каталог ↗</a>';
-        if (current_user_can('manage_options')) $out.='<a href="'.esc_url(admin_url()).'">Технические настройки WordPress ↗</a>';
-        $out.='<small>Учебный проект · '.esc_html(VERSION).'</small></div></aside><main><header class="tm-header"><div><p class="tm-eyebrow">КАБИНЕТ АДМИНИСТРАТОРА</p><h1>'.esc_html($tabs[$tab]).'</h1></div><div class="tm-account">'.esc_html(wp_get_current_user()->display_name).'<a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></div></header><div class="tm-content">'.$content.'</div></main></div>'.self::script().Calendar::script().'</body></html>';
+        global $wpdb;$b=Database::table('bookings');$now=Database::now();$counts=wp_count_posts('tutor_profile');$users=count_users();
+        $pending=(int)($counts->pending??0);$disputed=(int)$wpdb->get_var("SELECT COUNT(*) FROM $b WHERE booking_status='disputed'");
+        $waiting=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $b WHERE booking_status='scheduled' AND end_at<=%s AND tutor_confirmed_at IS NULL",$now));
+        $out='<div class="aw-intro"><p class="aw-eyebrow">Рабочий день</p><h2>Что требует внимания</h2><p>Модерация, спорные занятия и ожидающие подтверждения уроки.</p></div><div class="aw-stats aw-queues">';
+        $out.=self::stat('Анкеты на модерации',(string)$pending,'Проверить и принять решение',self::url('profiles',['status'=>'pending']));
+        $out.=self::stat('Открытые споры',(string)$disputed,'Средства остаются в резерве',self::url('disputes'));
+        $out.=self::stat('Нет подтверждения преподавателя',(string)$waiting,'Прошедшие запланированные занятия',self::url('lessons',['status'=>'waiting_tutor']));$out.='</div>';
+        $out.='<h2 class="aw-section-title">Платформа в цифрах</h2><div class="aw-stats">';
+        $out.=self::stat('Ученики',(string)($users['avail_roles']['tcs_student']??0),'Аккаунты учеников',self::url('users',['role'=>'tcs_student']));
+        $out.=self::stat('Преподаватели',(string)($users['avail_roles']['tcs_tutor']??0),'Языковые репетиторы',self::url('users',['role'=>'tcs_tutor']));
+        $out.=self::stat('Все занятия',(string)$wpdb->get_var("SELECT COUNT(*) FROM $b"),'Просмотр и поиск',self::url('lessons'));
+        $out.='</div>'.self::moneySummary();
         return $out;
     }
-
-    private static function disputes(): string {
-        ob_start(); Disputes::page(); return (string)ob_get_clean();
+    private static function moneySummary(): string {
+        $audit=Finance::reconcile();$out='<div class="aw-section-heading"><h2>Учебные средства · USD</h2>'.self::link('finance','Открыть операции',[],'aw-text-link').'</div><p class="aw-muted">Сводка по всем данным. Кошельки включают свободные средства учеников и заработок преподавателей.</p><div class="aw-stats aw-money">';
+        $out.=self::stat('Кошельки участников',Wallet::money($audit['wallets']),'Свободные средства и заработок');
+        $out.=self::stat('Остатки абонементов',Wallet::money($audit['packages']),'Оплаченные неиспользованные уроки');
+        $out.=self::stat('В резерве занятий',Wallet::money($audit['reserves']),'Включая спорные занятия');
+        $out.=self::stat('Учебные пополнения',Wallet::money($audit['topups']),'Внешний ввод учебных средств');
+        return $out.'</div><p class="aw-reconciliation '.($audit['ok']?'is-ok':'is-error').'">'.($audit['ok']?'Сверка сошлась: кошельки + абонементы + резервы = пополнения.':'Сверка обнаружила расхождение. Проверьте журнал операций.').'</p>';
     }
-
-    private static function styles(): string {
-        return <<<'CSS'
-*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#18243b;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:#315bd6;text-decoration:none}button,a,input,select,textarea{outline-offset:3px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #718dff}.tm-shell{display:grid;grid-template-columns:244px minmax(0,1fr);min-height:100vh}.tm-sidebar{background:#17233c;color:#d9e2f5;padding:30px 20px;display:flex;flex-direction:column;gap:32px}.tm-brand{color:#fff;font-size:23px;font-weight:750;letter-spacing:-.7px;padding:0 12px}.tm-brand span{display:block;font-size:10px;letter-spacing:2px;color:#a8b8da;margin-top:3px}.tm-sidebar nav{display:grid;gap:7px}.tm-sidebar nav a{padding:12px 14px;border-radius:9px;color:#c5d0e6}.tm-sidebar nav a:hover{background:#233451;color:#fff}.tm-sidebar nav a[aria-current]{background:#365ed5;color:white;font-weight:650}.tm-sidebar-bottom{margin-top:auto;display:grid;gap:16px;padding:12px;font-size:12px}.tm-sidebar-bottom a{color:#bccbeb}.tm-sidebar-bottom small{color:#8e9fbd}.tm-header{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:30px 38px;background:white;border-bottom:1px solid #e6eaf2}.tm-eyebrow{font-size:10px;font-weight:750;letter-spacing:1.6px;color:#77839d;margin:0 0 7px}h1{font-size:29px;letter-spacing:-.7px;margin:0}h2{font-size:18px;margin:0 0 12px}h3{font-size:17px}p{margin:8px 0 15px}.tm-account{max-width:45%;overflow-wrap:anywhere;display:flex;align-items:center;gap:18px;font-size:13px}.tm-account a{color:#64718a}.tm-content{padding:30px 38px;max-width:1600px}.tm-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}.tm-card{background:white;border:1px solid #e4e9f2;border-radius:13px;padding:22px;margin-bottom:20px;box-shadow:0 3px 12px #20335804}.tm-cards .tm-card{margin-bottom:0}.tm-cards+.tm-card{margin-top:24px}.tm-cards p{font-size:12px;color:#68758e;margin:0 0 14px}.tm-cards strong{font-size:28px;letter-spacing:-.6px}.tm-card p,.tm-row h2{overflow-wrap:anywhere}.tm-row h2{min-width:0}.tm-row{display:flex;justify-content:space-between;gap:16px;align-items:start}.tm-badge{display:inline-block;background:#edf2ff;color:#3657ae;border-radius:20px;font-size:12px;padding:4px 11px;white-space:nowrap}small{color:#77839a}.tm-filter{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:24px}.tm-filter label,.tm-admin-form label{display:grid;gap:6px;font-size:13px;font-weight:600}.tm-admin-form{margin-top:16px}.tm-admin-form label{max-width:620px}.tm-admin-form button{margin-top:9px}input,select,textarea{font:inherit;background:white;border:1px solid #cdd5e3;border-radius:7px;padding:9px 11px;color:#18243b;min-height:40px}textarea{width:100%;resize:vertical}button{font:600 13px system-ui;cursor:pointer;border:1px solid transparent;border-radius:7px;padding:11px 16px;min-height:42px;background:#365ed5;color:#fff}button:hover{background:#294bb9}button:disabled{opacity:.6;cursor:wait}.tm-secondary{background:#f2f5fa;color:#354765;border-color:#dbe2ef}.tm-secondary:hover{background:#e8edf7}.tm-table{overflow:auto;background:white;border:1px solid #e3e8f1;border-radius:12px}table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}th{background:#f9fbfe;color:#68758d;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:15px 18px;font-weight:650}td{padding:17px 18px;border-top:1px solid #edf0f6;vertical-align:top}td small{white-space:nowrap}.tm-pager{display:flex;gap:20px;justify-content:center;align-items:center;margin-top:22px;font-size:13px}.tm-empty{background:white;border:1px dashed #cbd6e8;padding:40px;text-align:center;border-radius:12px;color:#6b7890}.tm-note{color:#63718a;font-size:13px}.tm-admin-form [role=status],.tcs-dispute [role=status]{font-size:13px;color:#344e86}.tm-link{font-weight:600}.tcs-dispute label{display:grid;gap:6px;max-width:620px}.tcs-dispute textarea{max-width:100%}.tcs-dispute label{min-width:0}.tcs-dispute select{width:100%;min-width:0;max-width:100%}.wrap>h1{display:none}.wrap>section{border:1px solid #e4e9f2;border-radius:12px}.button-primary{background:#365ed5;color:white}@media(max-width:1100px){.tm-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-shell{grid-template-columns:210px minmax(0,1fr)}.tm-content{padding:24px}.tm-header{padding:24px}}@media(max-width:720px){.tm-shell{display:block}.tm-sidebar{padding:20px;gap:20px}.tm-sidebar nav{display:flex;overflow:auto;gap:8px}.tm-sidebar nav a{white-space:nowrap;padding:9px 12px}.tm-sidebar-bottom{display:none}.tm-header{padding:20px;align-items:start}.tm-account{flex-direction:column;gap:6px;align-items:end}h1{font-size:24px}.tm-content{padding:18px}.tm-row{flex-direction:column}.tm-cards{gap:12px}.tm-cards .tm-card{padding:17px}.tm-cards strong{font-size:24px}.tm-filter>*{max-width:100%}}
-CSS;
+    private static function profileProblems(object $post): array {
+        $missing=[];if(trim($post->post_title)==='')$missing[]='Имя';if(trim(wp_strip_all_tags($post->post_content))==='')$missing[]='Описание';
+        if((float)Profiles::rate((int)$post->ID)<=0)$missing[]='Ставка';
+        if(class_exists(LanguageProfiles::class)){$terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);if(is_wp_error($terms)||!array_intersect($terms,LanguageProfiles::LANGUAGES))$missing[]='Языки';$values=LanguageProfiles::values((int)$post->ID);if(!$values['levels'])$missing[]='Уровни';if(!$values['goals'])$missing[]='Цели';}
+        return $missing;
     }
-
-    private static function script(): string {
-        return <<<'HTML'
-<script>
-document.querySelectorAll('form.tm-admin-form').forEach(form=>{
-    form.addEventListener('submit',async event=>{
-        event.preventDefault();
-        const button=form.querySelector('button'),status=form.querySelector('[role="status"]');
-        if(button.disabled) return;
-        button.disabled=true;status.textContent='Сохраняем…';
-        try{
-            const response=await fetch(form.getAttribute('action'),{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{Accept:'application/json'}});
-            const result=await response.json();
-            if(!result||typeof result.success!=='boolean')throw new Error();
-            status.textContent=result.data.message;
-            if(result.success)window.location.reload();
-        }catch{status.textContent='Не удалось получить ответ сервера. Проверьте состояние перед повторной отправкой.';}
-        finally{button.disabled=false;}
-    });
-});
-</script>
-HTML;
+    private static function profiles(): string {
+        $status=self::queryValue('status');if(!in_array($status,['pending','publish','draft','rejected','all'],true))$status='pending';
+        $args=['post_type'=>'tutor_profile','post_status'=>$status==='all'?['pending','publish','draft']:($status==='rejected'?'draft':$status),'posts_per_page'=>20,'paged'=>self::pageNumber(),'s'=>self::queryValue('q'),'orderby'=>'modified','order'=>'DESC'];
+        if($status==='rejected')$args['meta_query']=[['key'=>'_tcs_moderation_reason','value'=>'','compare'=>'!=']];
+        $query=new \WP_Query($args);
+        $out=self::filter('profiles',self::input('q','Преподаватель или описание','text','Имя, текст анкеты').self::select('status','Состояние',['pending'=>'На модерации','publish'=>'Опубликованы','draft'=>'Черновики / отклонены','rejected'=>'Отклонены','all'=>'Все']));
+        $out.=self::countLine((int)$query->found_posts);if(!$query->posts)return $out.self::empty('Попробуйте другой статус или измените поисковый запрос.');
+        $out.='<div class="aw-list">';foreach($query->posts as$post){
+            $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);$languages=is_wp_error($terms)?'—':implode(', ',$terms);$problems=self::profileProblems($post);$suspended=(bool)get_user_meta($post->post_author,'_tcs_suspended',true);$reason=(string)get_post_meta($post->ID,'_tcs_moderation_reason',true);
+            $out.='<details class="aw-record" id="aw-profile-'.(int)$post->ID.'"><summary class="aw-row aw-profile-row"><span class="aw-person-title"><strong>'.esc_html($post->post_title).'</strong><small>'.esc_html($languages?:'Язык не указан').'</small></span><span data-label="Ставка">'.esc_html(Profiles::rate((int)$post->ID)).' USD / час</span><span>'.self::badge($post->post_status,$post->post_status==='draft'&&$reason!==''?'Отклонена':'').'</span><span class="aw-open-label">Посмотреть</span></summary><div class="aw-detail">';
+            $out.='<div class="aw-section-heading"><h2>Анкета преподавателя</h2>'.self::person((int)$post->post_author).'</div>';
+            if($problems)$out.='<p class="aw-alert">Не заполнено: '.esc_html(implode(', ',$problems)).'. Одобрение станет доступно после заполнения.</p>';
+            if($suspended)$out.='<p class="aw-alert">Доступ преподавателя приостановлен. Сначала восстановите его в карточке пользователя.</p>';
+            if($reason!=='')$out.='<p class="aw-muted">Последняя причина отклонения: '.esc_html($reason).'</p>';
+            $out.='<p class="aw-description">'.nl2br(esc_html($post->post_content)).'</p>'.Profiles::photoHtml((int)$post->ID);
+            if(class_exists(LanguageProfiles::class))$out.=LanguageProfiles::details((int)$post->ID,true);
+            $out.='<dl class="aw-facts"><div><dt>Образование</dt><dd>'.esc_html((string)get_post_meta($post->ID,'_tcs_education',true)?:'Не указано').'</dd></div><div><dt>Опыт</dt><dd>'.(int)get_post_meta($post->ID,'_tcs_experience',true).' лет</dd></div><div><dt>Обновлено</dt><dd>'.Calendar::time($post->post_modified_gmt).'</dd></div></dl>';
+            $body='<input type="hidden" name="profile" value="'.(int)$post->ID.'"><input type="hidden" name="expected" value="'.esc_attr($post->post_status).'"><input type="hidden" name="revision" value="'.esc_attr(self::revision($post)).'">';
+            $out.='<div class="aw-actions">';if($post->post_status!=='publish')$out.=self::form('approve',$body.'<button '.($problems||$suspended?'disabled':'').'>Одобрить и опубликовать</button>');
+            $out.='<details class="aw-action"><summary>'.($post->post_status==='publish'?'Снять с публикации':'Отклонить').'</summary>'.self::form('reject',$body.'<label>Причина<textarea name="reason" required maxlength="500" rows="3"></textarea></label><button class="tm-secondary">Подтвердить решение</button>').'</details></div></div></details>';
+        }return $out.'</div>'.self::pager((int)$query->found_posts);
+    }
+    private static function userRoles(object $user): string {
+        $labels=[];foreach(['tcs_student'=>'Ученик','tcs_tutor'=>'Преподаватель','tcs_manager'=>'Администратор','administrator'=>'Владелец']as$key=>$label)if(in_array($key,$user->roles,true))$labels[]=$label;return implode(' · ',$labels);
+    }
+    private static function users(): string {
+        $id=absint(self::queryValue('id'));if($id)return self::userDetail($id);
+        $role=self::queryValue('role');$access=self::queryValue('access');$args=['number'=>20,'paged'=>self::pageNumber(),'orderby'=>'registered','order'=>'DESC','role__in'=>['tcs_student','tcs_tutor','tcs_manager','administrator'],'count_total'=>true];
+        if(in_array($role,['tcs_student','tcs_tutor','tcs_manager'],true))$args['role__in']=[$role];
+        if(self::queryValue('q')!==''){$args['search']='*'.self::queryValue('q').'*';$args['search_columns']=['display_name','user_login','user_email'];}
+        if($access==='suspended')$args['meta_query']=[['key'=>'_tcs_suspended','value'=>'1']];
+        if($access==='active')$args['meta_query']=['relation'=>'OR',['key'=>'_tcs_suspended','compare'=>'NOT EXISTS'],['key'=>'_tcs_suspended','value'=>'0']];
+        $query=new \WP_User_Query($args);
+        $out=self::filter('users',self::input('q','Пользователь','text','Имя, логин или email').self::select('role','Роль',[''=>'Все роли','tcs_student'=>'Ученики','tcs_tutor'=>'Преподаватели','tcs_manager'=>'Администраторы']).self::select('access','Доступ',[''=>'Все','active'=>'Активен','suspended'=>'Приостановлен']));
+        $out.=self::countLine((int)$query->get_total());if(!$query->get_results())return $out.self::empty('Пользователи с такими условиями не найдены.');
+        $out.='<div class="aw-list">';foreach($query->get_results()as$user){$suspended=(bool)get_user_meta($user->ID,'_tcs_suspended',true);
+            $out.='<details class="aw-record" id="aw-user-'.(int)$user->ID.'"><summary class="aw-row aw-user-row"><span class="aw-person-title"><strong>'.esc_html($user->display_name).'</strong><small>'.esc_html($user->user_email).'</small></span><span data-label="Роль">'.esc_html(self::userRoles($user)).'</span><span>'.self::badge($suspended?'suspended':'active',$suspended?'Доступ приостановлен':'Активен').'</span><span class="aw-open-label">Действия</span></summary><div class="aw-detail"><div class="aw-section-heading">'.self::link('users','Открыть карточку пользователя',['id'=>$user->ID],'aw-button').'<span class="aw-muted">#'.(int)$user->ID.' · '.esc_html($user->user_login).'</span></div><p class="aw-muted">Регистрация: '.(!empty($user->user_registered)?Calendar::time($user->user_registered):'—').'</p>'.self::userActions($user).'</div></details>';
+        }return $out.'</div>'.self::pager((int)$query->get_total());
+    }
+    private static function userActions(object $user): string {
+        $suspended=(bool)get_user_meta($user->ID,'_tcs_suspended',true);$out='';if($suspended)$out.='<p class="aw-alert">Причина приостановки: '.esc_html((string)get_user_meta($user->ID,'_tcs_suspension_reason',true)).'</p>';
+        if($user->ID===get_current_user_id()||user_can($user,'manage_options'))return $out.'<p class="aw-muted">Эта учётная запись не изменяется из кабинета маркетплейса.</p>';
+        $body='<input type="hidden" name="user" value="'.(int)$user->ID.'">';$out.='<div class="aw-actions">';
+        if(current_user_can('manage_options')){$manager=in_array('tcs_manager',$user->roles,true);$out.='<details class="aw-action"><summary>Права администратора</summary><p class="aw-muted">Изменение касается '.esc_html($user->display_name).'. Текущие сессии будут завершены.</p>'.self::form($manager?'revoke_manager':'grant_manager',$body.'<button class="tm-secondary">'.($manager?'Снять права администратора маркетплейса':'Назначить администратором маркетплейса').'</button>').'</details>';}
+        if(!user_can($user,'tcs_manage'))$out.='<details class="aw-action"><summary>'.($suspended?'Возобновить доступ':'Приостановить доступ').'</summary><p class="aw-muted">Пользователь: '.esc_html($user->display_name).'. Занятия и финансовая история сохранятся.</p>'.self::form($suspended?'restore':'suspend',$body.($suspended?'':'<label>Причина<textarea name="reason" required maxlength="500" rows="3"></textarea></label>').'<button class="tm-secondary">'.($suspended?'Возобновить доступ':'Приостановить доступ').'</button>').'</details>';
+        return $out.'</div>';
+    }
+    private static function userDetail(int $id): string {
+        $user=get_userdata($id);if(!$user)return self::empty('Пользователь не найден.');global $wpdb;$w=Database::table('wallets');$b=Database::table('bookings');$p=Database::table('packages');
+        $out='<p>'.self::link('users','← К списку пользователей').'</p><section class="aw-panel"><div class="aw-section-heading"><div><p class="aw-eyebrow">Пользователь #'.$id.'</p><h2>'.esc_html($user->display_name).'</h2></div>'.self::badge(get_user_meta($id,'_tcs_suspended',true)?'suspended':'active',get_user_meta($id,'_tcs_suspended',true)?'Доступ приостановлен':'Активен').'</div><p>'.esc_html($user->user_email).' · '.esc_html($user->user_login).'</p><p class="aw-muted">'.esc_html(self::userRoles($user)).'</p>';
+        $wallet=(int)$wpdb->get_var($wpdb->prepare("SELECT balance_cents FROM $w WHERE user_id=%d",$id));$reserve=(int)$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE (student_id=%d OR tutor_id=%d) AND payment_status='held'",$id,$id));$packs=(int)$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(remaining_units*unit_cents),0) FROM $p WHERE student_id=%d",$id));
+        $out.='<div class="aw-stats">'.self::stat('Свободный кошелёк / заработок',Wallet::money($wallet),'USD',self::url('finance',['user'=>$id])).self::stat('В резерве занятий',Wallet::money($reserve),'USD',self::url('lessons',['user'=>$id,'payment'=>'held'])).self::stat('Остаток абонементов',Wallet::money($packs),'USD').'</div><div class="aw-actions">'.self::link('lessons','Занятия',['user'=>$id],'aw-button').self::link('finance','Операции',['user'=>$id],'aw-button').'</div>';
+        $profiles=get_posts(['post_type'=>'tutor_profile','post_status'=>['publish','pending','draft','private'],'author'=>$id,'numberposts'=>1]);foreach($profiles as$profile)$out.='<p>'.self::link('profiles','Открыть анкету преподавателя',['status'=>'all','q'=>$profile->post_title]).'</p>';
+        return $out.self::userActions($user).'</section>';
+    }
+    private static function lessonState(object $row): string {
+        if($row->booking_status==='scheduled'&&$row->end_at<=Database::now())return empty($row->tutor_confirmed_at)?'Ждёт преподавателя':(empty($row->student_confirmed_at)?'Ждёт ученика':'Ждёт начисления');return '';
+    }
+    private static function lessons(): string {
+        global $wpdb;$table=Database::table('bookings');$status=self::queryValue('status');$where='1=1';$id=absint(self::queryValue('id'));$now=Database::now();
+        if($id)$where.=$wpdb->prepare(' AND id=%d',$id);
+        if(in_array($status,['scheduled','completed','cancelled','disputed'],true))$where.=$wpdb->prepare(' AND booking_status=%s',$status);
+        if(in_array($status,['waiting_tutor','waiting_student'],true))$where.=$wpdb->prepare(" AND booking_status='scheduled' AND end_at<=%s AND ".($status==='waiting_tutor'?'tutor_confirmed_at IS NULL':'tutor_confirmed_at IS NOT NULL AND student_confirmed_at IS NULL'),$now);
+        if(in_array(self::queryValue('payment'),['held','released','refunded','unpaid'],true))$where.=$wpdb->prepare(' AND payment_status=%s',self::queryValue('payment'));
+        $where.=self::participantWhere().self::dateWhere('start_at');$total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where");
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY start_at DESC,id DESC LIMIT 20 OFFSET %d",(self::pageNumber()-1)*20));
+        $out=self::filter('lessons',self::input('q','Участник','text','Имя, логин, email или ID').self::select('status','Состояние',[''=>'Все','scheduled'=>'Запланированы','waiting_tutor'=>'Ждут преподавателя','waiting_student'=>'Ждут ученика','completed'=>'Проведены','cancelled'=>'Отменены','disputed'=>'Споры']).self::select('payment','Оплата',[''=>'Все','held'=>'В резерве','released'=>'Начислено','refunded'=>'Возвращено','unpaid'=>'Без оплаты']).self::dates().($id?'<input type="hidden" name="id" value="'.$id.'">':'').(absint(self::queryValue('user'))?'<input type="hidden" name="user" value="'.absint(self::queryValue('user')).'">':''));
+        if(absint(self::queryValue('user')))$out.='<p class="aw-context">Участник: '.self::person(absint(self::queryValue('user'))).'</p>';
+        $out.=self::countLine($total);if(!$rows)return $out.self::empty('Измените период, участника или состояние занятия.');$out.='<div class="aw-list">';
+        foreach($rows as$row)$out.='<details class="aw-record" id="aw-lesson-'.(int)$row->id.'" '.($id?'open':'').'><summary class="aw-row aw-lesson-row"><span class="aw-person-title"><strong>Занятие #'.(int)$row->id.'</strong><small>'.Calendar::time($row->start_at).'</small></span><span data-label="Ученик">'.self::person((int)$row->student_id).'</span><span data-label="Преподаватель">'.self::person((int)$row->tutor_id).'</span><span>'.self::badge($row->booking_status,self::lessonState($row)).'</span><strong data-label="Стоимость">'.Wallet::money((int)$row->price_cents).' USD</strong></summary><div class="aw-detail">'.self::lessonDetail($row).'</div></details>';
+        return $out.'</div>'.self::pager($total);
+    }
+    private static function lessonDetail(object $row): string {
+        $out='<div class="aw-section-heading"><h2>Занятие #'.(int)$row->id.'</h2>'.self::badge($row->payment_status).'</div><dl class="aw-facts"><div><dt>Начало</dt><dd>'.Calendar::time($row->start_at).'</dd></div><div><dt>Окончание</dt><dd>'.Calendar::time($row->end_at).'</dd></div><div><dt>Длительность</dt><dd>'.(int)($row->duration_minutes??60).' мин</dd></div><div><dt>Ученик</dt><dd>'.self::person((int)$row->student_id).'</dd></div><div><dt>Преподаватель</dt><dd>'.self::person((int)$row->tutor_id).'</dd></div><div><dt>Источник оплаты</dt><dd>'.(!empty($row->package_id)?'Абонемент #'.(int)$row->package_id:'Кошелёк ученика').'</dd></div></dl><p><strong>Тема:</strong> '.esc_html((string)($row->topic??'Не указана')).'</p>';
+        $out.='<ol class="aw-timeline">';foreach(['created_at'=>'Запись создана','tutor_confirmed_at'=>'Преподаватель подтвердил','student_confirmed_at'=>'Ученик подтвердил','completed_at'=>'Занятие завершено','resolved_at'=>'Решение администратора']as$field=>$label)if(!empty($row->$field))$out.='<li><strong>'.esc_html($label).'</strong>'.Calendar::time($row->$field).'</li>';$out.='</ol>';
+        if(!empty($row->cancel_reason))$out.='<p class="aw-note"><strong>Причина / решение:</strong> '.nl2br(esc_html($row->cancel_reason)).'</p>';
+        return $out.'<div class="aw-actions">'.self::link('finance','Операции занятия',['booking'=>(int)$row->id],'aw-button').($row->booking_status==='disputed'?self::link('disputes','Рассмотреть спор',[],'aw-button'):'').'</div>';
+    }
+    private static function account(string $account): string {
+        if(str_starts_with($account,'wallet:'))return self::person((int)substr($account,7)).'<small class="aw-account-type">Кошелёк</small>';
+        if(str_starts_with($account,'package:'))return self::link('finance','Абонемент #'.(int)substr($account,8),['package'=>(int)substr($account,8)]);
+        if(str_starts_with($account,'reserve:'))return self::link('lessons','Резерв занятия #'.(int)substr($account,8),['id'=>(int)substr($account,8)]);
+        return str_starts_with($account,'external:')?'Учебное пополнение':'—';
+    }
+    private static function finance(): string {
+        global $wpdb;$table=Database::table('wallet_transactions');$b=Database::table('bookings');$p=Database::table('packages');$where='1=1';$type=self::queryValue('type');
+        if(in_array($type,['topup','hold','release','refund','package_buy','package_refund','reversal'],true))$where.=$wpdb->prepare(' AND entry_type=%s',$type);
+        foreach(['booking'=>'booking_id','package'=>'package_id']as$key=>$column)if(absint(self::queryValue($key)))$where.=$wpdb->prepare(" AND $column=%d",absint(self::queryValue($key)));
+        $user=absint(self::queryValue('user'));$q=self::queryValue('q');if($user||$q!==''){$ids=$user?[$user]:self::foundUsers($q);$parts=[];foreach($ids as$id){$parts[]=$wpdb->prepare("(user_id=%d OR from_account=%s OR to_account=%s OR booking_id IN (SELECT id FROM $b WHERE student_id=%d OR tutor_id=%d) OR package_id IN (SELECT id FROM $p WHERE student_id=%d OR tutor_id=%d))",$id,'wallet:'.$id,'wallet:'.$id,$id,$id,$id,$id);}$where.=$parts?' AND ('.implode(' OR ',$parts).')':' AND 1=0';}
+        $where.=self::dateWhere('created_at');$total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where");$rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",(self::pageNumber()-1)*20));
+        $out=self::moneySummary();$out.='<h2 class="aw-section-title">Возвраты по видам · за всё время</h2><div class="aw-stats">';foreach(['refund'=>'Возврат из резерва','package_refund'=>'Возврат остатка пакета','reversal'=>'Исправление начисления']as$key=>$label){$sum=(int)$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM $table WHERE entry_type=%s",$key));$out.=self::stat($label,Wallet::money($sum),'USD · отдельный вид перевода',self::url('finance',['type'=>$key]));}$out.='</div><p class="aw-muted">Эти переводы не складываются в общий возврат: одни и те же средства могут пройти через резерв, пакет и кошелёк.</p><h2 class="aw-section-title">Журнал переводов</h2>';
+        $out.=self::filter('finance',self::input('q','Участник','text','Имя, email или ID').self::select('type','Операция',[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','release'=>'Начисления','refund'=>'Возвраты за занятия','package_buy'=>'Покупка пакета','package_refund'=>'Закрытие пакета','reversal'=>'Исправление начисления']).self::dates().($user?'<input type="hidden" name="user" value="'.$user.'">':'').(absint(self::queryValue('booking'))?'<input type="hidden" name="booking" value="'.absint(self::queryValue('booking')).'">':'').(absint(self::queryValue('package'))?'<input type="hidden" name="package" value="'.absint(self::queryValue('package')).'">':''));
+        if($user)$out.='<p class="aw-context">Участник: '.self::person($user).'. Включены его занятия, пакеты и кошелёк.</p>';
+        $out.=self::countLine($total);if(!$rows)return $out.self::empty('Переводы с такими условиями не найдены.');$out.='<div class="aw-list">';
+        foreach($rows as$row){$out.='<details class="aw-record" id="aw-transfer-'.(int)$row->id.'"><summary class="aw-row aw-transfer-row"><span class="aw-person-title"><strong>'.self::state($row->entry_type).'</strong><small>'.Calendar::time($row->created_at).'</small></span><span data-label="Откуда">'.self::account((string)($row->from_account??'')).'</span><span class="aw-transfer-arrow" aria-hidden="true">→</span><span data-label="Куда">'.self::account((string)($row->to_account??'')).'</span><strong data-label="Сумма">'.Wallet::money((int)$row->amount_cents).' USD</strong></summary><div class="aw-detail"><h2>Операция #'.(int)$row->id.'</h2><p>'.esc_html((string)($row->reason??'')).'</p><dl class="aw-facts"><div><dt>Кто выполнил</dt><dd>'.self::person((int)($row->actor_id??0)).'</dd></div><div><dt>Свободный остаток кошелька #'.(int)$row->user_id.'</dt><dd>'.($row->balance_after_cents===null?'Кошелёк не изменялся':Wallet::money((int)$row->balance_after_cents).' USD').'</dd></div></dl><div class="aw-actions">';if($row->booking_id)$out.=self::link('lessons','Открыть занятие',['id'=>(int)$row->booking_id],'aw-button');if(!empty($row->package_id))$out.=self::link('finance','Переводы пакета',['package'=>(int)$row->package_id],'aw-button');$out.='</div></div></details>';}
+        return $out.'</div>'.self::pager($total);
+    }
+    private static function disputes(): string {ob_start();Disputes::page();return (string)ob_get_clean();}
+    public static function document(): string {
+        if(!self::allowed())return '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Нет доступа</title><h1>Нет доступа</h1><p>Этот кабинет доступен только администраторам маркетплейса.</p></html>';
+        $tabs=['overview'=>'Обзор','profiles'=>'Модерация анкет','users'=>'Пользователи','lessons'=>'Занятия','finance'=>'Финансы','disputes'=>'Споры'];
+        $tab=self::queryValue('tab');if($tab==='demo'&&current_user_can('manage_options'))$tabs['demo']='Демоданные';if(!isset($tabs[$tab]))$tab='overview';
+        try{$content=match($tab){'profiles'=>self::profiles(),'users'=>self::users(),'lessons'=>self::lessons(),'finance'=>self::finance(),'disputes'=>self::disputes(),'demo'=>DemoData::page(),default=>self::overview()};}catch(\Throwable $error){$content='<div class="aw-alert" role="alert">'.esc_html($error instanceof \RuntimeException?$error->getMessage():'Не удалось загрузить раздел. Обновите страницу.').'</div>';}
+        $counts=wp_count_posts('tutor_profile');global $wpdb;$b=Database::table('bookings');$disputes=(int)$wpdb->get_var("SELECT COUNT(*) FROM $b WHERE booking_status='disputed'");
+        $out='<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.esc_html($tabs[$tab]).' — MarleVox</title><style>'.file_get_contents(dirname(__DIR__).'/assets/admin.css').'</style></head><body><a class="aw-skip" href="#aw-content">Перейти к содержимому</a><div class="aw-shell"><aside class="aw-sidebar"><a class="aw-brand" href="'.esc_url(self::url('overview')).'"><img src="'.esc_url(plugins_url('assets/icon-brand.png',dirname(__DIR__).'/tutor-core-system.php')).'" width="25" height="25" alt="">MarleVox</a><span class="aw-workspace-label">Управление платформой</span><nav aria-label="Разделы управления">';
+        foreach($tabs as$key=>$label){if($key==='demo')continue;$icon=['overview'=>'overview','profiles'=>'profile','users'=>'profile','lessons'=>'lessons','finance'=>'finance','disputes'=>'lessons'][$key]??'overview';$count=$key==='profiles'?(int)($counts->pending??0):($key==='disputes'?$disputes:0);$out.='<a href="'.esc_url(self::url($key)).'" '.($key===$tab?'aria-current="page"':'').'><img src="'.esc_url(plugins_url('assets/icon-'.$icon.'.png',dirname(__DIR__).'/tutor-core-system.php')).'" width="19" height="19" alt=""><span>'.esc_html($label).'</span>'.($count?'<small>'.$count.'</small>':'').'</a>';}
+        $out.='</nav><div class="aw-sidebar-bottom">'.self::link('overview','На главный экран').'<a href="'.esc_url(home_url('/tutors/')).'">Открыть каталог</a>';
+        if(current_user_can('manage_options'))$out.=self::link('demo','Демоданные').'<a href="'.esc_url(admin_url()).'">Технические настройки WordPress</a>';
+        $out.='<small>MarleVox '.esc_html(VERSION).'</small></div></aside><main><header class="aw-header"><div><p class="aw-eyebrow">КАБИНЕТ АДМИНИСТРАТОРА</p><h1>'.esc_html($tabs[$tab]).'</h1></div><div class="aw-account"><strong>'.esc_html(wp_get_current_user()->display_name).'</strong><span>'.(current_user_can('manage_options')?'Владелец сайта':'Администратор').'</span><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></div></header><div class="aw-content" id="aw-content"><div class="aw-topline"><span data-local-zone>Время UTC</span><span>Учебный проект · USD</span></div>';
+        $installError=(string)get_option('tcs_coursework_error_v1');if($installError!=='')$out.='<p class="aw-alert">'.esc_html($installError).'</p>';
+        return $out.$content.'</div></main></div><div id="aw-toast" role="status" aria-live="polite" hidden></div><dialog id="aw-confirm"><h2>Подтвердите действие</h2><p></p><div class="aw-actions"><button data-confirm-yes>Подтвердить</button><button data-confirm-no class="tm-secondary">Назад</button></div></dialog>'.Calendar::script().'<script src="'.esc_url(plugins_url('assets/admin.js',dirname(__DIR__).'/tutor-core-system.php')).'?v='.VERSION.'" defer></script></body></html>';
     }
 }

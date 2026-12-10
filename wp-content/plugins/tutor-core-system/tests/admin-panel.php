@@ -52,6 +52,8 @@ function get_post_meta($id,$key,...$args){return $GLOBALS['postmeta'][$id][$key]
 function update_post_meta($id,$key,$value){$GLOBALS['postmeta'][$id][$key]=$value;}
 function absint($value){return abs((int)$value);}
 function wp_unslash($v){return $v;}
+function sanitize_key($s){return strtolower(preg_replace('/[^a-zA-Z0-9_-]/','',$s));}
+function wp_strip_all_tags($s){return strip_tags($s);}
 function sanitize_text_field($s){return trim(strip_tags($s));}
 function sanitize_textarea_field($s){return trim(strip_tags($s));}
 function check_ajax_referer(...$args){return $GLOBALS['nonce']??true;}
@@ -68,7 +70,7 @@ function wp_logout_url($path=''){return '/logout';}
 function wp_lostpassword_url(){return '/reset';}
 function wp_nonce_field(...$args){return '<input name="nonce" value="test">';}
 function selected($a,$b,$echo=false){return $a===$b?'selected':'';}
-function add_query_arg($key,$value,$url=''){return ($url?:'/market-admin/').'?'.urlencode($key).'='.urlencode($value);}
+function add_query_arg($key,$value=null,$url=''){if(is_array($key))return ($value?:'/market-admin/').'?'.http_build_query($key);return ($url?:'/market-admin/').'?'.urlencode($key).'='.urlencode($value);}
 function wp_get_object_terms(...$args){return ['Math'];}
 function count_users(){$r=[];foreach($GLOBALS['users']as $u)foreach($u->roles as $role)$r[$role]=($r[$role]??0)+1;return ['avail_roles'=>$r];}
 function wp_count_posts($type){$r=(object)['pending'=>0];foreach($GLOBALS['posts']as $p)if($p->post_type===$type&&$p->post_status==='pending')$r->pending++;return $r;}
