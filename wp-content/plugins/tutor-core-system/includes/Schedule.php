@@ -25,7 +25,7 @@ final class Schedule {
         return $ids[0]??null;
     }
 
-    private static function form(string $op,string $body): string {
+    public static function form(string $op,string $body): string {
         return '<form class="tcs-schedule" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_schedule"><input type="hidden" name="op" value="'.esc_attr($op).'">'
             .wp_nonce_field('tcs_schedule','nonce',false,false).$body.'<p role="status" aria-live="polite"></p></form>';
@@ -33,6 +33,7 @@ final class Schedule {
 
     public static function dashboard(int $user,string $view='all'): string {
         if ($user!==get_current_user_id() || (!Auth::role($user,'student') && !Auth::role($user,'tutor'))) return '<p>Нет доступа к занятиям.</p>';
+        if (Auth::role($user,'tutor')&&$view==='lessons') return TutorLessons::render($user);
         global $wpdb;
         $out='<section><h2>'.($view==='slots'?'Расписание':($view==='lessons'?'Мои занятия':'Расписание и занятия')).'</h2><p><span data-local-zone>Время UTC</span>. Продолжительность слота — 60 минут.</p>';
         $slots=Database::table('slots');
@@ -142,7 +143,7 @@ final class Schedule {
         wp_send_json_success(['message'=>match($op){'book'=>'Занятие забронировано.','add'=>'Свободный час добавлен.','delete'=>'Свободный час удалён.','cancel'=>'Занятие отменено, оплата возвращена в источник.','dispute'=>'Спор передан администратору.','rate'=>'Отзыв сохранён.',default=>'Подтверждение сохранено.'},'result'=>$result]);
     }
 
-    private static function script(): string {
+    public static function script(): string {
         return <<<'HTML'
 <script>
 (() => {
