@@ -20,7 +20,7 @@ class CabinetDB extends FakeDB {
     public function get_row($key){$this->reads++;return $GLOBALS['cabinet_next']??null;}
     public function get_results($key){
         $this->reads++;[$sql,$args]=$this->args[$key]??[$key,[]];
-        if(str_contains($sql,'FROM packages'))return [(object)['student_id'=>20,'tutor_id'=>10,'remaining_units'=>4,'quantity'=>5,'unit_cents'=>1900,'status'=>'open']];
+        if(str_contains($sql,'FROM packages'))return [(object)['id'=>7,'student_id'=>20,'tutor_id'=>10,'remaining_units'=>4,'quantity'=>5,'unit_cents'=>1900,'status'=>'open']];
         return parent::get_results($key);
     }
 }

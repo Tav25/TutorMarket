@@ -35,6 +35,7 @@ final class Core {
         Auth::roles();
         DemoData::hooks();
         Packages::hooks();
+        Planner::hooks();
         foreach (['wp_enqueue_scripts','admin_enqueue_scripts'] as $hook) add_action($hook,static function(){wp_enqueue_script('marlevox-calendar',plugins_url('assets/calendar.js',FILE),[],VERSION,true);});
         Auth::hooks();
         Profiles::hooks();

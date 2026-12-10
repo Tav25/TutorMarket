@@ -14,6 +14,6 @@ final class Calendar {
         return '<time data-local-time datetime="'.esc_attr($utc).'">'.esc_html(str_replace('T',' ',substr($utc,0,16))).' UTC</time>';
     }
     public static function script(): string {
-        return '<script src="'.esc_url(plugins_url('assets/calendar.js',dirname(__DIR__).'/tutor-core-system.php')).'?v=0.12.0"></script>';
+        return '<script src="'.esc_url(plugins_url('assets/calendar.js',dirname(__DIR__).'/tutor-core-system.php')).'?v=0.13.0"></script>';
     }
 }

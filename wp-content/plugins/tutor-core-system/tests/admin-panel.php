@@ -104,6 +104,7 @@ class Database {static function now(){return '2026-12-02 12:00:00';}static funct
 namespace {
 require __DIR__.'/../includes/Auth.php';
 require __DIR__.'/../includes/Calendar.php';
+require __DIR__.'/../includes/Planner.php';
 require __DIR__.'/../includes/Finance.php';
 require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/DemoData.php';

@@ -138,7 +138,7 @@ class Database {
 }
 }
 namespace {
-foreach(['Auth','TutorPhotos','LanguageProfiles','Calendar','Finance','Packages','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Dashboard','StudentDashboard','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
+foreach(['Auth','TutorPhotos','LanguageProfiles','Calendar','Planner','Finance','Packages','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Dashboard','StudentDashboard','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
 require dirname(__DIR__).'/functions.php';
 \TutorMarket\Schedule::hooks();
 function check($value,$name){if(!$value)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}

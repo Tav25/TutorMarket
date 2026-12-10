@@ -1,4 +1,6 @@
-# Актуальные проверки MarleVox 0.12.0
+# Актуальные проверки MarleVox 0.13.0
+
+Календарь: [MARLEVOX-CALENDAR.md](MARLEVOX-CALENDAR.md) — проверки диапазонов на БД и воспроизводимый набор Playwright для мыши, касаний, клавиатуры, часовых поясов и ошибок загрузки.
 
 Результаты реальных финансовых, конкурентных и браузерных проверок этапов 4–5: [MARLEVOX-SCHEDULE-FINANCE.md](MARLEVOX-SCHEDULE-FINANCE.md). Команды запуска — в README. Среда: WordPress 7.2, PHP 8.3, MariaDB 11.8.9. MySQL из compose владельца отдельно не запускался.
 
