@@ -236,7 +236,22 @@
             const head=el('div','mv-dialog-head');head.append(el('h3','',title),button('×','mv-dialog-close',()=>this.dialog.close()));head.lastChild.setAttribute('aria-label','Закрыть');this.dialog.append(head);this.dialog.showModal();
         }
         selectedTimes(events) {
-            const list=el('div','mv-selected-times');for(const e of events)list.append(el('p','',fmt(e.start,{weekday:'short',day:'numeric',month:'short'})+' · '+clock(e.start)+'–'+clock(e.end)+(sameDay(e.start,e.end)?'':' '+fmt(e.end,{day:'numeric',month:'short'}))+' ('+fmt(e.start,{timeZoneName:'shortOffset'}).split(', ').at(-1)+')'));return list;
+            const list=el('div','mv-selected-times'),ranges=[];
+            for(const event of [...events].sort((a,b)=>a.start-b.start)) {
+                const previous=ranges.at(-1);
+                if(previous && +previous.end===+event.start)previous.end=event.end;
+                else ranges.push({start:event.start,end:event.end});
+            }
+            const hours=new Intl.NumberFormat('ru-RU',{style:'unit',unit:'hour',unitDisplay:'long',maximumFractionDigits:2});
+            const offset=date=>new Intl.DateTimeFormat('ru-RU',{timeZoneName:'shortOffset'}).formatToParts(date).find(part=>part.type==='timeZoneName').value;
+            for(const {start,end} of ranges) {
+                const dateOptions={day:'numeric',month:'long'};
+                if(start.getFullYear()!==end.getFullYear() || start.getFullYear()!==new Date().getFullYear())dateOptions.year='numeric';
+                const interval=sameDay(start,end)?fmt(start,dateOptions)+', с '+clock(start)+' до '+clock(end):'с '+clock(start)+' '+fmt(start,dateOptions)+' до '+clock(end)+' '+fmt(end,dateOptions);
+                const zone=offset(start)+(offset(start)===offset(end)?'':' → '+offset(end));
+                list.append(el('p','',hours.format((end-start)/HOUR)+' · '+interval+' ('+zone+')'));
+            }
+            return list;
         }
         editDialog(op,values,events) {
             this.open(op==='add'?'Добавить свободное время':'Убрать свободное время');
