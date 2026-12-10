@@ -7,6 +7,10 @@ final class Auth {
         add_role('tcs_student','Ученик',['read'=>true,'tcs_student'=>true]);
         add_role('tcs_tutor','Репетитор',['read'=>true,'tcs_tutor'=>true]);
         add_role('tcs_manager','Администратор маркетплейса',['read'=>true,'tcs_manage'=>true]);
+        foreach (['student','tutor'] as $name) {
+            $role=get_role('tcs_'.$name);
+            if ($role && !$role->has_cap('tcs_'.$name)) $role->add_cap('tcs_'.$name);
+        }
         $admin=get_role('administrator');
         if ($admin && !$admin->has_cap('tcs_manage')) $admin->add_cap('tcs_manage');
     }

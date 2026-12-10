@@ -24,9 +24,9 @@ $invalid=$values;$invalid['experience']='81';check(isset(Profiles::validatePaylo
 $empty=['title'=>'','description'=>'','rate'=>'','subjects'=>[],'photo_id'=>'0'];
 check(!Profiles::validatePayload($empty,false,10)['errors'],'partial draft is valid');
 check(count(Profiles::validatePayload($empty,true,10)['errors'])===6,'submission requires name description language rate levels and goals');
-$before=serialize(get_post(201));$beforeRate=get_post_meta(201,'_tcs_rate');
+$before=serialize(get_post(201));$beforeRate=get_post_meta(201,'_mv_rate_cents');
 $r=profileRequest(10,$values,'draft');check($r->success,'draft saves');
-check(serialize(get_post(201))===$before&&get_post_meta(201,'_tcs_rate')===$beforeRate&&get_post_thumbnail_id(201)===3000,'draft leaves public profile and photo untouched');
+check(serialize(get_post(201))===$before&&get_post_meta(201,'_mv_rate_cents')===$beforeRate&&get_post_thumbnail_id(201)===3000,'draft leaves public profile and photo untouched');
 check(Profiles::values(10)['photo_id']===3001&&Profiles::values(10)['education']===$values['education'],'draft values restored in editor');
 $stale=Profiles::revision(10);
 $next=$values;$next['education']='Новые сведения';
@@ -70,8 +70,8 @@ check(str_contains($html,'enctype="multipart/form-data"')&&str_contains($html,'n
 check(str_contains($html,'Сохранить черновик')&&str_contains($html,'Отправить на модерацию')&&str_contains($html,'Предпросмотр'),'editor has distinct actions');
 check(str_contains($html,'Ученики')===false,'unfinished students section is not a dead navigation item');
 $slots=file_get_contents($GLOBALS['preview'].'/tutor-schedule.html');$lessons=file_get_contents($GLOBALS['preview'].'/tutor-lessons.html');
-check(str_contains($slots,'Добавить свободный час')&&!str_contains($slots,'Оценка занятия'),'schedule contains slots without duplicate lesson list');
-check(!str_contains($lessons,'Добавить свободный час')&&str_contains($lessons,'Оценка занятия'),'lessons are separated from slots');
+check(str_contains($slots,'Добавить свободный час')&&!str_contains($slots,'Оценка ученика:'),'schedule contains slots without duplicate lesson list');
+check(!str_contains($lessons,'Добавить свободный час')&&str_contains($lessons,'Оценка ученика:'),'lessons are separated from slots');
 get_post(201)->post_status='publish';
 renderPreview('profile-photo','single-tutor_profile.php',get_post(201),20);
 renderPreview('catalog-photo','page.php',get_post(4));

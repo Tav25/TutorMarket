@@ -1,3 +1,11 @@
+# Актуальные проверки MarleVox 0.12.0
+
+Результаты реальных финансовых, конкурентных и браузерных проверок этапов 4–5: [MARLEVOX-SCHEDULE-FINANCE.md](MARLEVOX-SCHEDULE-FINANCE.md). Команды запуска — в README. Среда: WordPress 7.2, PHP 8.3, MariaDB 11.8.9. MySQL из compose владельца отдельно не запускался.
+
+Ниже сохранён исторический журнал TutorMarket; фразы «проверки не выполнены» относятся к указанным прежним версиям.
+
+---
+
 # Testing
 PO screenshot (02.12.2026) confirms the previous Docker setup serves the WordPress language installer on localhost:8080. It does not confirm completed installation or persistence.
 

@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.5.0';
+const TM_DESIGN_VERSION='0.6.0';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 
@@ -52,7 +52,7 @@ function tm_design_rating(int $tutor): string {
 }
 function tm_design_tutor_card(\WP_Post $post): void {
     $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
-    $price=get_post_meta($post->ID,'_tcs_rate',true);
+    $price=\TutorMarket\Profiles::rate((int)$post->ID);
     ?>
     <article class="tutor-card">
         <div class="tutor-card-top">
@@ -61,7 +61,7 @@ function tm_design_tutor_card(\WP_Post $post): void {
         </div>
         <?php echo \TutorMarket\LanguageProfiles::details((int)$post->ID); ?>
         <p><?php echo esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),22)); ?></p>
-        <div class="tutor-price"><?php echo esc_html($price); ?> BYN <small>/ час</small></div>
+        <div class="tutor-price"><?php echo esc_html($price); ?> USD <small>/ час</small></div>
         <?php echo tm_design_rating((int)$post->post_author); ?>
         <a class="button button-secondary" href="<?php echo esc_url(get_permalink($post)); ?>">Посмотреть анкету <span aria-hidden="true">→</span></a>
     </article>

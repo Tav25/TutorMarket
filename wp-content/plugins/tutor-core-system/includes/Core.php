@@ -32,6 +32,10 @@ final class Core {
         }
         add_action('wp_loaded', [self::class, 'repairLocalRewriteRules']);
         add_action('init', [Profiles::class,'register']);
+        Auth::roles();
+        DemoData::hooks();
+        Packages::hooks();
+        foreach (['wp_enqueue_scripts','admin_enqueue_scripts'] as $hook) add_action($hook,static function(){wp_enqueue_script('marlevox-calendar',plugins_url('assets/calendar.js',FILE),[],VERSION,true);});
         Auth::hooks();
         Profiles::hooks();
         TutorPhotos::hooks();
@@ -83,6 +87,7 @@ final class Core {
         if (!Auth::role($id,'student') && !Auth::role($id,'tutor')) return '<p>Личный кабинет предназначен для учеников и репетиторов.</p>';
         if (!Auth::verified($id)) return Auth::verificationNotice();
         try { Database::ensureWallet($id); } catch (\Throwable $e) { return '<p>Кошелёк временно недоступен.</p>'; }
+        try {Finance::autoComplete($id);} catch (\Throwable $e) {return '<p>Не удалось проверить ожидаемые начисления. Обновите кабинет.</p>';}
         if (Auth::role($id,'tutor')) return TutorDashboard::render($id);
         return StudentDashboard::render($id);
     }
@@ -94,7 +99,7 @@ final class Core {
     public static function adminPage(): void {
         if (!current_user_can('manage_options')) return;
         global $wpdb;
-        echo '<div class="wrap"><h1>MarleVox</h1><p>Версия '.esc_html(VERSION).' / схема '.esc_html((string)get_option('tcs_schema_version')).'</p><table class="widefat"><thead><tr><th>Таблица</th><th>Записей</th></tr></thead><tbody>';
+        echo '<div class="wrap"><h1>MarleVox</h1><p>Версия '.esc_html(VERSION).' / схема '.esc_html((string)get_option('marlevox_schema_version')).'</p><table class="widefat"><thead><tr><th>Таблица</th><th>Записей</th></tr></thead><tbody>';
         foreach (Database::TABLES as $suffix) {
             $table=Database::table($suffix);
             $count=$wpdb->get_var("SELECT COUNT(*) FROM $table");

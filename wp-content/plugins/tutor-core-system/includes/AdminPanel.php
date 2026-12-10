@@ -118,7 +118,7 @@ final class AdminPanel {
     }
 
     private static function revision(object $post): string {
-        return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true).'|'.get_post_meta($post->ID,'_tcs_profile_revision',true));
+        return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.Profiles::rate((int)$post->ID).'|'.get_post_meta($post->ID,'_tcs_profile_revision',true));
     }
 
     private static function form(string $op,string $body): string {
@@ -149,11 +149,11 @@ final class AdminPanel {
     }
 
     private static function date(string $value): string {
-        return esc_html((new \DateTimeImmutable($value,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('Europe/Minsk'))->format('d.m.Y H:i'));
+        return Calendar::time($value);
     }
 
     private static function state(string $value): string {
-        return esc_html(['pending'=>'На модерации','publish'=>'Опубликована','draft'=>'Черновик / отклонена','scheduled'=>'Запланировано','completed'=>'Проведено','cancelled'=>'Отменено','disputed'=>'Спор','held'=>'В резерве','released'=>'Начислено','refunded'=>'Возвращено','unpaid'=>'Без оплаты','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление'][$value]??$value);
+        return esc_html(['pending'=>'На модерации','publish'=>'Опубликована','draft'=>'Черновик / отклонена','scheduled'=>'Запланировано','completed'=>'Проведено','cancelled'=>'Отменено','disputed'=>'Спор','held'=>'В резерве','released'=>'Начислено','refunded'=>'Возвращено','unpaid'=>'Без оплаты','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат остатка','reversal'=>'Обратное начисление'][$value]??$value);
     }
 
     private static function overview(): string {
@@ -168,9 +168,9 @@ final class AdminPanel {
             'Анкеты на модерации'=>(string)($counts->pending??0),
             'Всего занятий'=>(string)$wpdb->get_var("SELECT COUNT(*) FROM $b"),
             'Открытые споры'=>(string)$wpdb->get_var("SELECT COUNT(*) FROM $b WHERE booking_status='disputed'"),
-            'В резерве, BYN'=>(string)$wpdb->get_var("SELECT COALESCE(SUM(total_price_byn),0) FROM $b WHERE payment_status='held'"),
-            'Начислено репетиторам, BYN'=>(string)$wpdb->get_var("SELECT COALESCE(SUM(delta_byn),0) FROM $j WHERE entry_type='release'"),
-            'Возвращено ученикам, BYN'=>(string)$wpdb->get_var("SELECT COALESCE(SUM(delta_byn),0) FROM $j WHERE entry_type='refund'"),
+            'В резерве, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE payment_status='held'")),
+            'Начислено репетиторам, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(CASE WHEN entry_type='release' THEN amount_cents ELSE -amount_cents END),0) FROM $j WHERE entry_type IN ('release','reversal')")),
+            'Возвращено ученикам, USD'=>Wallet::money((int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE entry_type='refund'")),
         ];
         $out='<div class="tm-cards">';
         foreach ($items as $label=>$value) $out.='<article class="tm-card"><p>'.esc_html($label).'</p><strong>'.esc_html($value).'</strong></article>';
@@ -188,7 +188,7 @@ final class AdminPanel {
         if (!$query->posts) $out.='<p class="tm-empty">Анкет с такими условиями нет.</p>';
         foreach ($query->posts as $post) {
             $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
-            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(get_post_meta($post->ID,'_tcs_rate',true)).' BYN/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Языки: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
+            $out.='<article class="tm-card"><div class="tm-row"><h2>'.esc_html($post->post_title).'</h2><span class="tm-badge">'.self::state($post->post_status).'</span></div><p>'.self::name((int)$post->post_author).' · '.esc_html(Profiles::rate((int)$post->ID)).' USD/час</p><p>'.nl2br(esc_html($post->post_content)).'</p><p>Языки: '.esc_html(is_wp_error($terms)?'—':implode(', ',$terms)).'</p>';
             if (class_exists(Profiles::class)) $out.=Profiles::photoHtml((int)$post->ID);
             if (class_exists(LanguageProfiles::class)) $out.=LanguageProfiles::details((int)$post->ID,true);
             $education=(string)get_post_meta($post->ID,'_tcs_education',true);
@@ -244,8 +244,8 @@ final class AdminPanel {
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY start_at DESC LIMIT 20 OFFSET %d",$offset));
         $out='<form class="tm-filter" method="get"><input type="hidden" name="tab" value="lessons"><label>Статус <select name="status">';
         foreach ([''=>'Все','scheduled'=>'Запланированы','completed'=>'Проведены','cancelled'=>'Отменены','disputed'=>'Споры'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($status,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Занятие</th><th>Ученик</th><th>Репетитор</th><th>Статус</th><th>Оплата</th><th>BYN</th></tr></thead><tbody>';
-        foreach ($rows as $row) $out.='<tr><td>#'.(int)$row->id.'<br>'.self::date($row->start_at).'</td><td>'.self::name((int)$row->student_id).'</td><td>'.self::name((int)$row->tutor_id).'</td><td>'.self::state($row->booking_status).'</td><td>'.self::state($row->payment_status).'</td><td>'.esc_html($row->total_price_byn).'</td></tr>';
+        $out.='</select></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Занятие</th><th>Ученик</th><th>Репетитор</th><th>Статус</th><th>Оплата</th><th>USD</th></tr></thead><tbody>';
+        foreach ($rows as $row) $out.='<tr><td>#'.(int)$row->id.'<br>'.self::date($row->start_at).'</td><td>'.self::name((int)$row->student_id).'</td><td>'.self::name((int)$row->tutor_id).'</td><td>'.self::state($row->booking_status).'</td><td>'.self::state($row->payment_status).'</td><td>'.esc_html(Wallet::money((int)$row->price_cents)).'</td></tr>';
         if (!$rows) $out.='<tr><td colspan="6">Занятий пока нет.</td></tr>';
         return $out.'</tbody></table></div>'.self::pager($total);
     }
@@ -256,14 +256,14 @@ final class AdminPanel {
         $type=self::queryValue('type');
         $user=absint(self::queryValue('user'));
         $where='1=1';
-        if (in_array($type,['topup','hold','release','refund'],true)) $where.=$wpdb->prepare(' AND entry_type=%s',$type);
+        if (in_array($type,['topup','hold','release','refund','package_buy','package_refund','reversal'],true)) $where.=$wpdb->prepare(' AND entry_type=%s',$type);
         if ($user) $where.=$wpdb->prepare(' AND user_id=%d',$user);
         $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where");
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",(self::pageNumber()-1)*20));
         $out='<p class="tm-note">Операции с учебным демобалансом. Прямое редактирование остатков не требуется: каждое движение связано с пополнением или занятием.</p><form class="tm-filter" method="get"><input type="hidden" name="tab" value="finance"><label>Операция <select name="type">';
-        foreach ([''=>'Все','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($type,$key,false).'>'.$label.'</option>';
-        $out.='</select></label><label>ID пользователя <input name="user" type="number" min="1" value="'.($user?:'').'"></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Дата</th><th>Пользователь</th><th>Операция</th><th>Занятие</th><th>Сумма, BYN</th><th>Остаток, BYN</th></tr></thead><tbody>';
-        foreach ($rows as $row) $out.='<tr><td>'.self::date($row->created_at).'</td><td>'.self::name((int)$row->user_id).'</td><td>'.self::state($row->entry_type).'</td><td>'.($row->booking_id?'#'.(int)$row->booking_id:'—').'</td><td>'.esc_html($row->delta_byn).'</td><td>'.esc_html($row->balance_after_byn).'</td></tr>';
+        foreach ([''=>'Все','topup'=>'Демопополнение','hold'=>'Резервирование','refund'=>'Возврат','release'=>'Начисление','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат остатка','reversal'=>'Обратное начисление'] as $key=>$label) $out.='<option value="'.$key.'" '.selected($type,$key,false).'>'.$label.'</option>';
+        $out.='</select></label><label>ID пользователя <input name="user" type="number" min="1" value="'.($user?:'').'"></label><button>Показать</button></form><div class="tm-table"><table><thead><tr><th>Дата</th><th>Пользователь</th><th>Операция</th><th>Занятие</th><th>Сумма, USD</th><th>Остаток, USD</th></tr></thead><tbody>';
+        foreach ($rows as $row) $out.='<tr><td>'.self::date($row->created_at).'</td><td>'.self::name((int)$row->user_id).'</td><td>'.self::state($row->entry_type).'</td><td>'.($row->booking_id?'#'.(int)$row->booking_id:'—').'</td><td>'.esc_html(Wallet::money((int)$row->amount_cents)).'</td><td>'.esc_html($row->balance_after_cents===null?'—':Wallet::money((int)$row->balance_after_cents)).'</td></tr>';
         if (!$rows) $out.='<tr><td colspan="6">Операций пока нет.</td></tr>';
         return $out.'</tbody></table></div>'.self::pager($total);
     }
@@ -281,7 +281,7 @@ final class AdminPanel {
         foreach ($tabs as $key=>$label) $out.='<a '.($key===$tab?'aria-current="page"':'').' href="'.esc_url(add_query_arg('tab',$key,home_url('/market-admin/'))).'">'.esc_html($label).'</a>';
         $out.='</nav><div class="tm-sidebar-bottom"><a href="'.esc_url(home_url('/tutors/')).'">Открыть каталог ↗</a>';
         if (current_user_can('manage_options')) $out.='<a href="'.esc_url(admin_url()).'">Технические настройки WordPress ↗</a>';
-        $out.='<small>Учебный проект · '.esc_html(VERSION).'</small></div></aside><main><header class="tm-header"><div><p class="tm-eyebrow">КАБИНЕТ АДМИНИСТРАТОРА</p><h1>'.esc_html($tabs[$tab]).'</h1></div><div class="tm-account">'.esc_html(wp_get_current_user()->display_name).'<a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></div></header><div class="tm-content">'.$content.'</div></main></div>'.self::script().'</body></html>';
+        $out.='<small>Учебный проект · '.esc_html(VERSION).'</small></div></aside><main><header class="tm-header"><div><p class="tm-eyebrow">КАБИНЕТ АДМИНИСТРАТОРА</p><h1>'.esc_html($tabs[$tab]).'</h1></div><div class="tm-account">'.esc_html(wp_get_current_user()->display_name).'<a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">Выйти</a></div></header><div class="tm-content">'.$content.'</div></main></div>'.self::script().Calendar::script().'</body></html>';
         return $out;
     }
 

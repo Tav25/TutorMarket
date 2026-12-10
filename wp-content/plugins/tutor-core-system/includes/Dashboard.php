@@ -25,17 +25,17 @@ final class Dashboard {
             .'<a class="tcs-workspace-brand" href="'.esc_url(self::link($role,'overview')).'">'.self::icon('brand').'<span>MarleVox</span></a>'
             .'<div class="tcs-tutor-identity">'.($photo?:'<span class="tcs-cabinet-initial" aria-hidden="true">'.esc_html($initial).'</span>').'<div><strong>'.esc_html($name).'</strong><small>'.($role==='student'?'Кабинет ученика':'Кабинет репетитора').'</small></div></div><nav aria-label="Разделы личного кабинета">';
         foreach ($tabs as $key=>$label) $out.='<a href="'.esc_url(self::link($role,$key)).'" '.($key===$tab?'aria-current="page"':'').'>'.self::icon($key==='packages'?'lessons':$key).'<span>'.esc_html($label).'</span></a>';
-        $out.='</nav><div class="tcs-sidebar-bottom"><a href="'.esc_url(home_url('/')).'">'.self::icon('site').'<span>На сайт</span></a><a href="'.esc_url(home_url('/tutors/')).'">'.self::icon('catalog').'<span>Выбрать преподавателя</span></a><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">'.self::icon('logout').'<span>Выйти</span></a><small>MarleVox '.esc_html(VERSION).'</small></div></aside><div class="tcs-tutor-content" id="tcs-workspace-content"><header class="tcs-workspace-top"><h1>'.esc_html($tabs[$tab]).'</h1><span>Минск · UTC+3</span></header>';
-        return $out.$body.'</div></div>';
+        $out.='</nav><div class="tcs-sidebar-bottom"><a href="'.esc_url(home_url('/')).'">'.self::icon('site').'<span>На сайт</span></a><a href="'.esc_url(home_url('/tutors/')).'">'.self::icon('catalog').'<span>Выбрать преподавателя</span></a><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">'.self::icon('logout').'<span>Выйти</span></a><small>MarleVox '.esc_html(VERSION).'</small></div></aside><div class="tcs-tutor-content" id="tcs-workspace-content"><header class="tcs-workspace-top"><h1>'.esc_html($tabs[$tab]).'</h1><span data-local-zone>Время UTC</span></header>';
+        return $out.$body.'</div></div>'.Calendar::script();
     }
     public static function summary(int $user,string $role): array {
         if (!self::allowed($user,$role)) return [];
         global $wpdb;$w=Database::table('wallets');$b=Database::table('bookings');$p=Database::table('packages');$column=$role==='student'?'student_id':'tutor_id';
-        $available=$wpdb->get_var($wpdb->prepare("SELECT balance_byn FROM $w WHERE user_id=%d",$user));
-        $held=$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(total_price_byn),0) FROM $b WHERE $column=%d AND payment_status='held' AND booking_status IN ('scheduled','disputed')",$user));
-        $disputed=$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(total_price_byn),0) FROM $b WHERE $column=%d AND payment_status='held' AND booking_status='disputed'",$user));
-        $packages=$role==='student'?$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(remaining_byn),0) FROM $p WHERE student_id=%d AND remaining_units>0",$user)):'0.00';
-        return ['available'=>(string)($available??'0.00'),'held'=>(string)($held??'0.00'),'disputed'=>(string)($disputed??'0.00'),'packages'=>(string)($packages??'0.00')];
+        $available=$wpdb->get_var($wpdb->prepare("SELECT balance_cents FROM $w WHERE user_id=%d",$user));
+        $held=$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE $column=%d AND payment_status='held' AND booking_status IN ('scheduled','disputed')",$user));
+        $disputed=$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE $column=%d AND payment_status='held' AND booking_status='disputed'",$user));
+        $packages=$role==='student'?$wpdb->get_var($wpdb->prepare("SELECT COALESCE(SUM(remaining_units*unit_cents),0) FROM $p WHERE student_id=%d AND remaining_units>0",$user)):'0.00';
+        return ['available'=>Wallet::money((int)$available),'held'=>Wallet::money((int)$held),'disputed'=>Wallet::money((int)$disputed),'packages'=>Wallet::money((int)$packages)];
     }
     public static function stats(array $items): string {
         $out='<div class="tcs-stats">';
@@ -43,7 +43,7 @@ final class Dashboard {
         return $out.'</div>';
     }
     public static function date(string $value): string {
-        return (new \DateTimeImmutable($value,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('Europe/Minsk'))->format('d.m.Y H:i');
+        return Calendar::time($value);
     }
     public static function contacts(int $tutor): string {
         $out='';$links=get_user_meta($tutor,'_tcs_meetings',true);

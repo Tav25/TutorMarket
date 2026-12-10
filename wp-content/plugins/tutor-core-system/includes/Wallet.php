@@ -14,46 +14,6 @@ final class Wallet {
         return ($cents<0?'-':'').intdiv(abs($cents),100).'.'.str_pad((string)(abs($cents)%100),2,'0',STR_PAD_LEFT);
     }
 
-    // Caller owns the transaction. Wallet row locking serializes all changes for a user.
-    public static function entry(int $user,int $delta,string $key,string $type,int $booking,string $hash,string $reason): void {
-        global $wpdb;
-        if ($delta===0) throw new \RuntimeException('Сумма операции должна быть больше нуля.');
-        Database::ensureWallet($user);
-        $w=Database::table('wallets'); $j=Database::table('wallet_transactions');
-        $balance=$wpdb->get_var($wpdb->prepare("SELECT balance_byn FROM $w WHERE user_id=%d FOR UPDATE",$user));
-        if ($balance===null) throw new \RuntimeException('Кошелёк временно недоступен.');
-        $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM $j WHERE operation_key=%s",$key));
-        if ($old) {
-            if ((int)$old->user_id!==$user || self::cents((string)ltrim($old->delta_byn,'-'))!==abs($delta)
-                || (($old->delta_byn[0]??'')==='-')!==($delta<0) || !hash_equals((string)$old->request_hash,$hash)) {
-                throw new \RuntimeException('Этот запрос уже использован для другой операции. Обновите страницу.');
-            }
-            return;
-        }
-        $after=self::cents((string)$balance)+$delta;
-        if ($after<0) throw new \RuntimeException('Недостаточно средств. Пополните демобаланс в личном кабинете.');
-        if ($after>100000000) throw new \RuntimeException('Демобаланс не может превышать 1 000 000 BYN.');
-        $now=Database::now();
-        if (Database::query($wpdb->prepare("UPDATE $w SET balance_byn=%s,updated_at=%s WHERE user_id=%d",self::money($after),$now,$user))!==1) throw new \RuntimeException('Database operation failed');
-        $bookingSql=$booking>0?(string)$booking:'NULL';
-        Database::query($wpdb->prepare("INSERT INTO $j (operation_key,entry_type,user_id,booking_id,delta_byn,balance_after_byn,actor_id,request_hash,reason,created_at) VALUES (%s,%s,%d,$bookingSql,%s,%s,%d,%s,%s,%s)",
-            $key,$type,$user,self::money($delta),self::money($after),get_current_user_id(),$hash,$reason,$now));
-    }
-
-    public static function hold(int $student,int $booking,string $price): void {
-        self::entry($student,-self::cents($price),'hold:'.$booking,'hold',$booking,hash('sha256','hold|'.$booking.'|'.$price),'Резервирование оплаты занятия');
-    }
-
-    public static function settle(object $booking,bool $refund): void {
-        if ($booking->payment_status==='unpaid') return; // Earlier demo lessons were never charged.
-        if ($booking->payment_status!=='held' || $booking->package_id) throw new \RuntimeException('Не удалось определить источник оплаты занятия.');
-        $id=(int)$booking->id;
-        self::entry((int)($refund?$booking->student_id:$booking->tutor_id),self::cents((string)$booking->total_price_byn),
-            ($refund?'refund:':'release:').$id,$refund?'refund':'release',$id,
-            hash('sha256',($refund?'refund|':'release|').$id.'|'.$booking->total_price_byn),
-            $refund?'Возврат за отменённое занятие':'Оплата проведённого занятия');
-    }
-
     public static function hooks(): void {
         add_action('wp_ajax_tcs_wallet',[self::class,'topup']);
         add_action('wp_ajax_nopriv_tcs_wallet',static function() {wp_send_json_error(['message'=>'Войдите под аккаунтом ученика.'],401);});
@@ -65,12 +25,10 @@ final class Wallet {
         try {
             $user=get_current_user_id();
             $amount=self::cents(Auth::value('amount'));
-            if ($amount<1 || $amount>1000000) throw new \RuntimeException('Сумма пополнения — от 0,01 до 10 000 BYN.');
+            if ($amount<1 || $amount>1000000) throw new \RuntimeException('Сумма пополнения — от 0,01 до 10 000 USD.');
             $request=Auth::value('request');
             if (!preg_match('/^[a-f0-9-]{36}$/D',$request)) throw new \RuntimeException('Обновите форму пополнения.');
-            Database::transaction(static function() use ($user,$amount,$request) {
-                self::entry($user,$amount,'topup:'.$user.':'.$request,'topup',0,hash('sha256',$user.'|'.$amount),'Учебное пополнение, без реального платежа');
-            });
+            Finance::topup($user,$amount,$request);
         } catch (\Throwable $e) {
             wp_send_json_error(['message'=>$e instanceof \RuntimeException && $e->getMessage()!=='Database operation failed'?$e->getMessage():'Не удалось пополнить демобаланс. Повторите попытку.'],422);
         }
@@ -81,18 +39,19 @@ final class Wallet {
         $student=Auth::role($user,'student');$role=$student?'student':'tutor';
         if (!Dashboard::allowed($user,$role)) return '<p>Нет доступа к кошельку.</p>';
         global $wpdb;$j=Database::table('wallet_transactions');$summary=Dashboard::summary($user,$role);
-        $items=[[$student?'Свободно, BYN':'Заработано, BYN',$summary['available'],$student?'Доступно для новых записей':'Начислено за проведённые занятия']];
-        if ($student) $items[]=['В абонементах, BYN',$summary['packages'],'Неиспользованный оплаченный остаток'];
-        $items[]=['В резерве, BYN',$summary['held'],'В том числе спорные: '.$summary['disputed'].' BYN'];
+        $items=[[$student?'Свободно, USD':'Заработано, USD',$summary['available'],$student?'Доступно для новых записей':'Начислено за проведённые занятия']];
+        if ($student) $items[]=['В абонементах, USD',$summary['packages'],'Неиспользованный оплаченный остаток'];
+        $items[]=['В резерве, USD',$summary['held'],'В том числе спорные: '.$summary['disputed'].' USD'];
         $out='<section><h2>'.($student?'Мой кошелёк':'Заработок и ожидаемые начисления').'</h2><p>Учебные средства. Реальные платежи не выполняются.</p>'.Dashboard::stats($items);
         if ($student) $out.='<form class="tcs-wallet" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_wallet"><input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'">'
-            .wp_nonce_field('tcs_wallet','nonce',false,false).'<label>Сумма, BYN <input name="amount" type="number" min="0.01" max="10000" step="0.01" value="100" required></label> <button>Пополнить демобаланс</button><p role="status" aria-live="polite"></p></form>';
+            .wp_nonce_field('tcs_wallet','nonce',false,false).'<label>Сумма, USD <input name="amount" type="number" min="0.01" max="10000" step="0.01" value="100" required></label> <button>Пополнить демобаланс</button><p role="status" aria-live="polite"></p></form>';
         $type=isset($_GET['operation_type'])&&is_string($_GET['operation_type'])?sanitize_key($_GET['operation_type']):'';
-        $types=[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','refund'=>'Возвраты','release'=>'Начисления'];
+        $types=[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','refund'=>'Возвраты','release'=>'Начисления','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Исправление начисления'];
         if (!isset($types[$type])) $type='';
         $page=isset($_GET['operation_page'])&&is_scalar($_GET['operation_page'])?max(1,min(100000,absint($_GET['operation_page']))):1;
-        $where=$wpdb->prepare('user_id=%d',$user);
+        $bookings=Database::table('bookings');
+        $where=$wpdb->prepare("(user_id=%d OR from_account=%s OR to_account=%s".($student?" OR booking_id IN (SELECT id FROM $bookings WHERE student_id=%d)":'').')',...($student?[$user,'wallet:'.$user,'wallet:'.$user,$user]:[$user,'wallet:'.$user,'wallet:'.$user]));
         if ($type!=='') $where.=$wpdb->prepare(' AND entry_type=%s',$type);
         $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $j WHERE $where");
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $j WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",($page-1)*20));
@@ -101,14 +60,15 @@ final class Wallet {
         $out.='</select></label><button>Показать</button></form>';
         if (!$rows) $out.='<p>Операций пока нет.</p>';
         else {
-            $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата (Минск)</th><th>Операция</th><th>Сумма, BYN</th><th>Остаток, BYN</th></tr></thead><tbody>';
+            $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата</th><th>Операция</th><th>Перевод, USD</th><th>Свободный остаток, USD</th></tr></thead><tbody>';
             foreach ($rows as $row) {
-                $date=(new \DateTimeImmutable($row->created_at,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('Europe/Minsk'))->format('d.m.Y H:i');
-                $label=['topup'=>'Демопополнение','hold'=>'Резерв за занятие','refund'=>'Возврат за занятие','release'=>'Начисление за занятие'][$row->entry_type]??'Операция';
+                $date=Calendar::time($row->created_at);
+                $label=['topup'=>'Демопополнение','hold'=>'Резерв за занятие','refund'=>'Возврат за занятие','release'=>'Начисление за занятие','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Обратный перевод'][$row->entry_type]??'Операция';
                 if ($row->booking_id) $label.=' №'.(int)$row->booking_id;
-                $out.='<tr><td>'.esc_html($date).'</td><td>'.esc_html($label).'</td><td>'.esc_html($row->delta_byn).'</td><td>'.esc_html($row->balance_after_byn).'</td></tr>';
+                $out.='<tr><td>'.$date.'</td><td>'.esc_html($label).'</td><td>'.esc_html(Wallet::money((int)$row->amount_cents)).'</td><td>'.esc_html($row->balance_after_cents!==null&&((int)$row->user_id===$user)?Wallet::money((int)$row->balance_after_cents):'—').'</td></tr>';
             }
             $out.='</tbody></table></div>';
+            $out.='<p class="tcs-help">История показывает переводы между кошельком, абонементом, резервом и заработком. Остаток указан для вашего кошелька, когда операция его изменяла.</p>';
         }
         if ($total>20) $out.='<nav class="mv-dashboard-pagination" aria-label="Страницы операций">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',Dashboard::link($role,'finance',['operation_type'=>$type,'operation_page'=>999999999])),'format'=>'','current'=>$page,'total'=>(int)ceil($total/20)]).'</nav>';
         return $out.'</section>'.self::script();

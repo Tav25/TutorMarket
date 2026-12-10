@@ -203,7 +203,7 @@ final class LanguageProfiles {
         $args=['post_type'=>'tutor_profile','post_status'=>'publish','posts_per_page'=>12,'paged'=>$page,'orderby'=>'title','order'=>'ASC',
             'tax_query'=>[['taxonomy'=>'tutor_subject','field'=>'term_id','terms'=>$selected? (in_array($selected,$ids,true)?[$selected]:[0]):($ids?:[0])]]];
         $meta=[];
-        foreach (['min_price'=>'>=','max_price'=>'<='] as $key=>$op) if ($f[$key]!=='') $meta[]=['key'=>'_tcs_rate','value'=>$f[$key],'compare'=>$op,'type'=>'DECIMAL(12,2)'];
+        foreach (['min_price'=>'>=','max_price'=>'<='] as $key=>$op) if ($f[$key]!=='') $meta[]=['key'=>'_mv_rate_cents','value'=>Wallet::cents($f[$key]),'compare'=>$op,'type'=>'NUMERIC'];
         foreach (['level'=>'levels','goal'=>'goals'] as $key=>$field) if ($f[$key]!=='') $meta[]=['key'=>'_mv_'.$field,'value'=>'"'.$f[$key].'"','compare'=>'LIKE'];
         if ($f['native']==='1') $meta[]=['key'=>'_mv_native','value'=>'1'];
         if ($meta) $args['meta_query']=array_merge(['relation'=>'AND'],$meta);
@@ -225,7 +225,7 @@ final class LanguageProfiles {
             foreach ($values as $value=>$text) $out.='<option value="'.esc_attr((string)$value).'" '.selected($f[$key],$value,false).'>'.esc_html($text).'</option>';
             $out.='</select></label>';
         }
-        foreach (['min_price'=>'Цена от, BYN','max_price'=>'Цена до, BYN'] as $key=>$label) $out.='<label>'.$label.'<input type="number" name="'.$key.'" min="0" max="10000" step="0.01" value="'.esc_attr($f[$key]).'" placeholder="Любая"></label>';
+        foreach (['min_price'=>'Цена от, USD','max_price'=>'Цена до, USD'] as $key=>$label) $out.='<label>'.$label.'<input type="number" name="'.$key.'" min="0" max="10000" step="0.01" value="'.esc_attr($f[$key]).'" placeholder="Любая"></label>';
         return $out.'<label class="mv-native-filter"><input type="checkbox" name="native" value="1" '.checked($f['native'],'1',false).'> Только носители</label><div class="mv-filter-actions"><button>Показать преподавателей</button><a href="'.esc_url(home_url('/tutors/')).'">Сбросить</a></div></form>';
     }
 }

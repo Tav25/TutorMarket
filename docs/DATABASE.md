@@ -1,2 +1,7 @@
-# Database — schema v1
-The five InnoDB tables are declared in includes/Database.php. Names use the configured WordPress prefix. Wallet balance and monetary snapshots use DECIMAL(12,2); times are UTC. Unique wallet per user, slot per tutor/start, booking request per student, ledger operation key and package purchase per student/request. No destructive uninstall. Migration v1 is additive. Monetary constraints and state transitions are enforced by the planned service layer; schema alone does not provide those guarantees. Runtime migration and index tests are pending.
+# База данных MarleVox — схема v2
+
+Актуальная схема объявлена в `includes/Database.php`. Шесть InnoDB-таблиц с настраиваемым префиксом WordPress: `marlevox_wallets`, `marlevox_slots`, `marlevox_bookings`, `marlevox_wallet_transactions`, `marlevox_packages`, `marlevox_requests`.
+
+Деньги — BIGINT в центах USD, время — UTC. Кошелёк уникален по пользователю, слот по преподавателю/началу, запись по ученику/ключу запроса, перевод по ключу операции; отдельный журнал запросов сохраняет результат для повторов. Блокировки кошельков берутся в порядке ID пользователей, затем блокируются строки занятия/слота/пакета. Финансовое изменение и журнал фиксируются одной транзакцией.
+
+Версия — `marlevox_schema_version=2`. Исходная схема TutorMarket v1, её ключ `tcs_schema_version` и таблицы `tutor_*` остаются архивом. Перенос учебных BYN в USD численно 1:1, ограничения и проверка сохранности описаны в [MARLEVOX-SCHEDULE-FINANCE.md](MARLEVOX-SCHEDULE-FINANCE.md). Автоматического удаления данных при деактивации нет.

@@ -47,3 +47,5 @@
 @media(max-width:760px){.mv-account-details{grid-template-columns:1fr;gap:8px}.mv-account-details dd{margin-bottom:12px}.mv-operation-filter label,.mv-operation-filter button{width:100%}.tcs-wallet>label,.tcs-wallet>button{width:100%}}
 
 .mv-table-scroll{max-width:100%;overflow:auto;margin-top:20px}.tcs-tutor-content .mv-table-scroll table{display:table;min-width:480px;width:100%}.mv-table-scroll:focus-visible{outline:2px solid var(--tcs-purple);outline-offset:3px}
+
+.mv-package-card .mv-package-form{background:#faf8ff;padding:16px;margin-top:18px;border:1px solid var(--tcs-line);border-radius:12px}.mv-package-card .mv-package-form button{max-width:100%;white-space:normal}.tcs-tutor-content .mv-review-text{line-height:1.8;overflow-wrap:anywhere}

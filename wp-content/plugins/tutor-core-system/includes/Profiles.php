@@ -57,7 +57,7 @@ final class Profiles {
             foreach (['google_meet','zoom','telegram'] as $key) if ($legacy!=='' && self::validMeeting($key,$legacy)) $links[$key]=$legacy;
         }
         $data=['title'=>$post?->post_title??get_userdata($user)->display_name,'description'=>$post?->post_content??'',
-            'rate'=>$id?(string)get_post_meta($id,'_tcs_rate',true):'','education'=>$id?(string)get_post_meta($id,'_tcs_education',true):'',
+            'rate'=>$id?self::rate($id):'','education'=>$id?(string)get_post_meta($id,'_tcs_education',true):'',
             'experience'=>$id?(string)get_post_meta($id,'_tcs_experience',true):'','photo_id'=>$id?(int)get_post_thumbnail_id($id):0,'subjects'=>array_map('intval',$subjects),'links'=>$links];
         $data=array_merge($data,LanguageProfiles::values($id));
         $draft=get_user_meta($user,'_tcs_profile_draft',true);
@@ -99,7 +99,7 @@ final class Profiles {
         $out.='<section class="tcs-editor-card"><h3>Языки и стоимость</h3><fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
         foreach($terms as $term) $out.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
         $out.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
-            .self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Уже созданные записи сохраняют свою стоимость.</small>').'</section>';
+            .self::field('rate','Стоимость часа, USD','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>').'</section>';
         $out.=LanguageProfiles::editor($data);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
         foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
@@ -123,9 +123,9 @@ final class Profiles {
         if ($submit && $data['title']==='') $errors['title']='Укажите имя для анкеты.';
         if ($submit && $data['description']==='') $errors['description']='Расскажите, как проходят ваши занятия.';
         if ($data['experience']!=='' && (!preg_match('/^\d{1,2}$/D',$data['experience']) || (int)$data['experience']>80)) $errors['experience']='Укажите целое число от 0 до 80 или оставьте поле пустым.';
-        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>10000)) $errors['rate']='Стоимость часа: от 0,01 до 10000 BYN.';
+        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>10000)) $errors['rate']='Стоимость часа: от 0,01 до 10000 USD.';
         if ($submit && $data['rate']==='') $errors['rate']='Укажите стоимость часа.';
-        if ($data['rate']!=='' && !isset($errors['rate'])) $data['rate']=number_format((float)$data['rate'],2,'.','');
+        if ($data['rate']!=='' && !isset($errors['rate'])) $data['rate']=Wallet::money(Wallet::cents($data['rate']));
         $subjects=$raw['subjects']??[];
         if (!is_array($subjects) || count($subjects)>30) $errors['subjects']='Выберите языки из списка.';
         else {
@@ -186,7 +186,7 @@ final class Profiles {
                 if ($id) $post['ID']=$id;
                 $id=wp_insert_post(wp_slash($post),true);
                 if (is_wp_error($id)) {$id=0;throw new \RuntimeException('Не удалось сохранить анкету.');}
-                foreach (['_tcs_rate'=>$data['rate'],'_tcs_education'=>$data['education'],'_tcs_experience'=>$data['experience']] as $key=>$value) {
+                foreach (['_mv_rate_cents'=>Wallet::cents($data['rate']),'_tcs_education'=>$data['education'],'_tcs_experience'=>$data['experience']] as $key=>$value) {
                     update_post_meta($id,$key,wp_slash($value));
                     if ((string)get_post_meta($id,$key,true)!==(string)$value) throw new \RuntimeException('Не удалось сохранить данные анкеты.');
                 }
@@ -230,6 +230,11 @@ final class Profiles {
         };
     }
 
+    public static function rate(int $profile): string {
+        $value=get_post_meta($profile,'_mv_rate_cents',true);
+        return $value===''?'':Wallet::money((int)$value);
+    }
+
     public static function catalog(): string {
         $filters=LanguageProfiles::filters();
         $page=isset($_GET['tcs_page'])&&is_scalar($_GET['tcs_page'])?max(1,min(100000,absint($_GET['tcs_page']))):1;
@@ -238,8 +243,8 @@ final class Profiles {
         if (!$q->posts) return $out.'<div class="mv-empty"><h2>Пока нет подходящих преподавателей</h2><p>Попробуйте другой язык или уберите часть фильтров.</p><a href="'.esc_url(home_url('/tutors/')).'">Сбросить фильтры</a></div>';
         $ratings=Ratings::summaries(array_map(static fn($post)=>(int)$post->post_author,$q->posts));
         foreach ($q->posts as $post) {
-            $rate=get_post_meta($post->ID,'_tcs_rate',true);
-            $out.='<article class="mv-tutor-card">'.self::photoHtml((int)$post->ID).'<h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p class="mv-card-price">'.esc_html($rate).' BYN <small>/ 60 минут</small></p>'
+            $rate=self::rate((int)$post->ID);
+            $out.='<article class="mv-tutor-card">'.self::photoHtml((int)$post->ID).'<h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p class="mv-card-price">'.esc_html($rate).' USD <small>/ 60 минут</small></p>'
                 .LanguageProfiles::details((int)$post->ID).Ratings::summary($ratings[(int)$post->post_author]??null).'<p>'.esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),28)).'</p><a class="mv-profile-link" href="'.esc_url(get_permalink($post)).'">Анкета и свободное время →</a></article>';
         }
         if ($q->max_num_pages>1) $out.='<nav class="mv-pagination" aria-label="Страницы каталога">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',add_query_arg(array_merge($filters,['tcs_page'=>999999999]),home_url('/tutors/'))),'format'=>'','current'=>$page,'total'=>$q->max_num_pages]).'</nav>';

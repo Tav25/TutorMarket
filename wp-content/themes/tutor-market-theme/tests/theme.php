@@ -1,7 +1,7 @@
 <?php
 // Isolated tests and previews. This script never loads wp-load.php or a live database.
 namespace {
-define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.11.0');
+define('ABSPATH','/');define('OBJECT','OBJECT');define('TutorMarket\VERSION','0.12.0');
 #[\AllowDynamicProperties] class WP_Post {}
 class WP_User {public string $user_email;function __construct(public int $ID,public array $roles,public string $display_name){$this->user_email='user'.$ID.'@example.invalid';}}
 class WP_Error {}
@@ -11,7 +11,7 @@ $GLOBALS['users']=[99=>new WP_User(99,['administrator'],'Владелец'),20=>
 $GLOBALS['terms']=[(object)['term_id'=>1,'name'=>'Математика'],(object)['term_id'=>2,'name'=>'Английский язык'],(object)['term_id'=>3,'name'=>'Физика'],(object)['term_id'=>4,'name'=>'Информатика']];
 function fixture($id,$type,$slug,$title,$content='',$author=99) {$p=new WP_Post;foreach(['ID'=>$id,'post_type'=>$type,'post_name'=>$slug,'post_title'=>$title,'post_content'=>$content,'post_excerpt'=>'','post_author'=>$author,'post_status'=>'publish','post_date'=>'2026-12-02 12:00:00','post_modified_gmt'=>'2026-12-02 12:00:00']as $k=>$v)$p->$k=$v;$GLOBALS['posts'][$id]=$p;return $p;}
 fixture(1,'page','login','Вход','[tcs_login]');fixture(2,'page','register','Регистрация','[tcs_register]');fixture(3,'page','dashboard','Личный кабинет','[tcs_dashboard]');fixture(4,'page','tutors','Репетиторы','[tcs_catalog]');
-for($i=0;$i<3;$i++) {$id=201+$i;fixture($id,'tutor_profile','teacher-'.$id,'Учебный преподаватель '.($i+1),'Помогаю разобраться в теме и спокойно перейти к практике. На занятиях обсуждаем вопросы и разбираем задачи.',10+$i);$GLOBALS['postmeta'][$id]['_tcs_rate']=(string)(45+$i*5).'.00';$GLOBALS['users'][10+$i]=new WP_User(10+$i,['tcs_tutor'],'Учебный преподаватель '.($i+1));}
+for($i=0;$i<3;$i++) {$id=201+$i;fixture($id,'tutor_profile','teacher-'.$id,'Учебный преподаватель '.($i+1),'Помогаю разобраться в теме и спокойно перейти к практике. На занятиях обсуждаем вопросы и разбираем задачи.',10+$i);$GLOBALS['postmeta'][$id]['_mv_rate_cents']=(45+$i*5)*100;$GLOBALS['users'][10+$i]=new WP_User(10+$i,['tcs_tutor'],'Учебный преподаватель '.($i+1));}
 function add_action($tag,$fn,...$args){$GLOBALS['actions'][$tag][]=$fn;}
 function add_filter($tag,$fn,...$args){$GLOBALS['filters'][$tag][]=$fn;}
 function add_shortcode(...$args){}
@@ -124,9 +124,9 @@ class FakeDB {
  public string $prefix='wp_';public array $args=[];public array $locks=[];
  function prepare($sql,...$a){$key='q'.count($this->args);$this->args[$key]=[$sql,$a];return $key;}
  function get_row($key){return $GLOBALS['next_booking']??null;}
- function get_var($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'GET_LOCK')){$this->locks[$a[0]]=true;return 1;}if(str_contains($sql,'RELEASE_LOCK')){unset($this->locks[$a[0]]);return 1;}if(str_contains($sql,'COUNT(*)'))return str_contains($sql,"booking_status='completed'")||str_contains($sql,"status='free'")?'1':'0';return str_contains($sql,'FROM packages')?'0.00':(str_contains($sql,'SUM(')?'45.00':'100.00');}
+ function get_var($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'GET_LOCK')){$this->locks[$a[0]]=true;return 1;}if(str_contains($sql,'RELEASE_LOCK')){unset($this->locks[$a[0]]);return 1;}if(str_contains($sql,'COUNT(*)'))return str_contains($sql,"booking_status='completed'")||str_contains($sql,"status='free'")?'1':'0';return str_contains($sql,'FROM packages')?'0':(str_contains($sql,'SUM(')?'4500':'10000');}
  function get_col($key){return $GLOBALS['rating_authors']??[];}
- function get_results($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'AVG(tutor_rating)'))return [];if(str_contains($sql,'wallet_transactions'))return [(object)['created_at'=>'2026-12-02 12:00:00','entry_type'=>'topup','booking_id'=>null,'delta_byn'=>'100.00','balance_after_byn'=>'100.00']];if(str_contains($sql,'FROM slots'))return [(object)['id'=>1,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','status'=>'free']];if(str_contains($sql,'FROM bookings'))return [(object)['id'=>2,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 12:00:00','end_at'=>'2026-12-01 13:00:00','total_price_byn'=>'45.00','booking_status'=>'completed','payment_status'=>'released','resolved_by'=>null,'resolved_at'=>null,'student_rating'=>null,'tutor_rating'=>null,'student_confirmed_at'=>'2026-12-01 13:00:00','tutor_confirmed_at'=>'2026-12-01 13:00:00','cancel_reason'=>'']];return [];}
+ function get_results($key){[$sql,$a]=$this->args[$key]??[$key,[]];if(str_contains($sql,'AVG(tutor_rating)'))return [];if(str_contains($sql,'wallet_transactions'))return [(object)['created_at'=>'2026-12-02 12:00:00','entry_type'=>'topup','booking_id'=>null,'amount_cents'=>10000,'delta_cents'=>10000,'balance_after_cents'=>10000,'user_id'=>20]];if(str_contains($sql,'FROM slots'))return [(object)['id'=>1,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','status'=>'free']];if(str_contains($sql,'FROM bookings'))return [(object)['id'=>2,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 12:00:00','end_at'=>'2026-12-01 13:00:00','price_cents'=>4500,'topic'=>'Разговорная практика','completed_at'=>'2026-12-01 13:00:00','review_text'=>'','booking_status'=>'completed','payment_status'=>'released','resolved_by'=>null,'resolved_at'=>null,'student_rating'=>null,'tutor_rating'=>null,'student_confirmed_at'=>'2026-12-01 13:00:00','tutor_confirmed_at'=>'2026-12-01 13:00:00','cancel_reason'=>'']];return [];}
 }
 $GLOBALS['wpdb']=new FakeDB;
 function wp_generate_uuid4(){$GLOBALS['uuid_seq']=($GLOBALS['uuid_seq']??0)+1;return sprintf('12345678-1234-1234-1234-%012d',$GLOBALS['uuid_seq']);}
@@ -138,7 +138,7 @@ class Database {
 }
 }
 namespace {
-foreach(['Auth','TutorPhotos','LanguageProfiles','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Dashboard','StudentDashboard','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
+foreach(['Auth','TutorPhotos','LanguageProfiles','Calendar','Finance','Packages','Profiles','Ratings','Wallet','Schedule','AdminPanel','Disputes','Dashboard','StudentDashboard','TutorDashboard','Core']as $file)require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/'.$file.'.php';
 require dirname(__DIR__).'/functions.php';
 \TutorMarket\Schedule::hooks();
 function check($value,$name){if(!$value)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}

@@ -62,6 +62,7 @@ function esc_attr($s){return esc_html($s);}
 function esc_url($s){return esc_html($s);}
 function wp_make_link_relative($s){return $s;}
 function home_url($path=''){return 'http://site.test'.$path;}
+function plugins_url($path,$file=''){return 'http://site.test/plugin/'.$path;}
 function admin_url($path=''){return '/wp-admin/'.$path;}
 function wp_logout_url($path=''){return '/logout';}
 function wp_lostpassword_url(){return '/reset';}
@@ -93,14 +94,18 @@ class FakeDB {
  function get_results($key){$this->reads++;[$sql,$a]=$this->unpack($key);if(str_contains($sql,'wallet_transactions'))return $this->ledger;if(str_contains($sql,'resolved_by IS NOT NULL'))return [];return $this->lessons;}
 }
 $GLOBALS['wpdb']=new FakeDB;
-$GLOBALS['wpdb']->lessons[]=(object)['id'=>1,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 10:00:00','end_at'=>'2026-12-01 11:00:00','booking_status'=>'disputed','payment_status'=>'held','total_price_byn'=>'45.00','cancel_reason'=>'Not conducted','resolved_by'=>null,'resolved_at'=>null];
-$GLOBALS['wpdb']->ledger[]=(object)['id'=>1,'user_id'=>20,'created_at'=>'2026-12-01 10:00:00','entry_type'=>'hold','booking_id'=>1,'delta_byn'=>'-45.00','balance_after_byn'=>'55.00'];
+$GLOBALS['wpdb']->lessons[]=(object)['id'=>1,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2026-12-01 10:00:00','end_at'=>'2026-12-01 11:00:00','booking_status'=>'disputed','payment_status'=>'held','price_cents'=>4500,'completed_at'=>'2026-12-01 11:00:00','cancel_reason'=>'Not conducted','resolved_by'=>null,'resolved_at'=>null];
+$GLOBALS['wpdb']->ledger[]=(object)['id'=>1,'user_id'=>20,'created_at'=>'2026-12-01 10:00:00','entry_type'=>'hold','booking_id'=>1,'amount_cents'=>4500,'delta_cents'=>-4500,'balance_after_cents'=>5500];
 }
 namespace TutorMarket {
+class Profiles {static function rate($id){return '45.00';}static function photoHtml($id){return '';}}
 class Database {static function now(){return '2026-12-02 12:00:00';}static function table($s){return 'wp_tutor_'.$s;}}
 }
 namespace {
 require __DIR__.'/../includes/Auth.php';
+require __DIR__.'/../includes/Calendar.php';
+require __DIR__.'/../includes/Finance.php';
+require __DIR__.'/../includes/Wallet.php';
 require __DIR__.'/../includes/DemoData.php';
 require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';

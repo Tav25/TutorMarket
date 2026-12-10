@@ -1,3 +1,5 @@
+> Исторический план TutorMarket. В ветке marlevox действуют исправленная пояснительная записка Word и документы docs/MARLEVOX-*.md. Этапы адаптации 1–5 реализованы; расписание и финансы: [MARLEVOX-SCHEDULE-FINANCE.md](docs/MARLEVOX-SCHEDULE-FINANCE.md). Старые пакеты 6/8/10/12 и 30-минутные слоты из плана ниже не являются требованиями MarleVox.
+
 # TutorMarket — мастер-план разработки
 
 **Документ:** ROADMAP.md  

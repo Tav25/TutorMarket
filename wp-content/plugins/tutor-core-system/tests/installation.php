@@ -1,7 +1,7 @@
 <?php
 // Local CLI only. Never callable over HTTP.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
-require_once dirname(__DIR__, 4) . '/wp-load.php';
+require_once (getenv('MV_TEST_WP_ROOT')?:dirname(__DIR__,4)).'/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 if (wp_get_environment_type() !== 'local' || !is_blog_installed() || is_multisite()) {
     fwrite(STDERR, "An installed, single-site local WordPress is required.\n");
@@ -37,14 +37,15 @@ try {
     }
     check_install(is_plugin_active($plugin), 'Plugin active');
     check_install(class_exists(\TutorMarket\Database::class), 'Database class loaded');
-    check_install((int)get_option('tcs_schema_version') === \TutorMarket\Database::VERSION, 'Schema version');
+    check_install((int)get_option('marlevox_schema_version') === \TutorMarket\Database::VERSION, 'Schema version');
     global $wpdb;
     $unique = [
-        'wallets'=>['user_id'=>'user_id'],
+        'wallets'=>['PRIMARY'=>'user_id'],
         'slots'=>['tutor_start'=>'tutor_id,start_at'],
         'bookings'=>['student_request'=>'student_id,request_id'],
         'wallet_transactions'=>['operation_key'=>'operation_key'],
-        'packages'=>['student_request'=>'student_id,topup_request_id'],
+        'packages'=>[],
+        'requests'=>['user_action_request'=>'user_id,action,request_key'],
     ];
     foreach (\TutorMarket\Database::TABLES as $suffix) {
         $table=\TutorMarket\Database::table($suffix);
