@@ -13,3 +13,10 @@
 .mv-planner button.mv-month-day{justify-content:flex-start;align-items:flex-start}
 @media(hover:none){.mv-planner .mv-cal-cell:not(:disabled):hover{background:transparent}}
 .mv-planner button.mv-month-day:hover{background:#f7f4ff;color:var(--cal-ink)}
+
+/* Public availability uses compact labels; full time remains in tooltip and tap details. */
+.mv-planner[data-mode=public] .mv-cal-event{justify-content:center;container-type:inline-size}
+.mv-planner[data-mode=public][data-view=week] .mv-cal-event strong{display:none}
+.mv-planner[data-mode=public] .mv-cal-event span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(8px,19cqw,11px);line-height:1.4}
+.mv-planner[data-mode=public] .mv-free-blocked span{font-size:clamp(8px,14cqw,10px)}
+@media(max-width:650px){.mv-planner[data-mode=public] .mv-cal-event strong{display:none}.mv-planner[data-mode=public] .mv-month-event{font-size:8px;line-height:1.4;height:auto;min-height:14px;width:100%;padding:2px;white-space:normal;overflow-wrap:normal}.mv-planner[data-mode=public][data-view=week] .mv-cal-event{padding:4px 2px}}

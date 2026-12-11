@@ -67,6 +67,7 @@ $final=$next;$final['photo_id']='3001';$r=profileRequest(10,$final,'submit');che
 foreach(['overview','profile','schedule','lessons','finance']as $tab)renderPreview('tutor-'.$tab,'page.php',get_post(3),10,['tutor_tab'=>$tab]);
 $html=file_get_contents($GLOBALS['preview'].'/tutor-profile.html');
 check(str_contains($html,'enctype="multipart/form-data"')&&str_contains($html,'name="education"')&&str_contains($html,'name="experience"'),'full editor renders');
+check(substr_count($html,'name="rate"')===1&&substr_count($html,'<fieldset data-field="subjects">')===1&&substr_count($html,'Языки, уровни и стоимость')===1&&!str_contains($html,'<h3>Языки и обучение</h3>'),'language selection and hourly rate occur once in one teaching section');
 check(str_contains($html,'Сохранить черновик')&&str_contains($html,'Отправить на модерацию')&&str_contains($html,'Предпросмотр'),'editor has distinct actions');
 check(str_contains($html,'Ученики')===false,'unfinished students section is not a dead navigation item');
 $slots=file_get_contents($GLOBALS['preview'].'/tutor-schedule.html');$lessons=file_get_contents($GLOBALS['preview'].'/tutor-lessons.html');
@@ -77,7 +78,7 @@ renderPreview('profile-photo','single-tutor_profile.php',get_post(201),20);
 renderPreview('catalog-photo','page.php',get_post(4));
 renderPreview('home-photo','front-page.php',get_post(1));
 check(str_contains(file_get_contents($GLOBALS['preview'].'/profile-photo.html'),'Новые сведения'),'public profile shows education');
-check(str_contains(file_get_contents($GLOBALS['preview'].'/catalog-photo.html'),'tcs-profile-thumbnail'),'catalog renders uploaded photo');
+check(str_contains(file_get_contents($GLOBALS['preview'].'/catalog-photo.html'),'tm-avatar-photo'),'catalog renders uploaded photo');
 echo "PASS: tutor step one completed\n";
 
 // Language profile acceptance cases from the corrected explanatory note.

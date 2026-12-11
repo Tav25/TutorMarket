@@ -40,20 +40,29 @@ final class Planner {
         $range=$wpdb->prepare('start_at<%s AND end_at>%s',$until,$from);
         if ($mode==='public') {
             $rate=Finance::rate($tutor); // Published language profile, never another user's private calendar.
+            $taken=$wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE tutor_id=%d AND booking_status IN ('scheduled','disputed') AND $range AND end_at>%s ORDER BY start_at",$tutor,Database::now()));
+            $student=Auth::role($user,'student');$conflicts=[];
+            if ($student) $conflicts=$wpdb->get_results($wpdb->prepare("SELECT start_at,end_at FROM $bookings WHERE student_id=%d AND tutor_id<>%d AND booking_status IN ('scheduled','disputed') AND $range",$user,$tutor));
+            // A two-hour booking is one event, rather than one event per occupied slot.
+            foreach ($taken as $row) {
+                $mine=$student && (int)$row->student_id===$user;
+                $events[]=self::event($row,$mine?'mine':'busy',$mine?'Ваш урок':'Занято',0);
+            }
             $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $slots WHERE tutor_id=%d AND status IN ('free','booked') AND $range AND end_at>%s ORDER BY start_at",$tutor,Database::now()));
             foreach ($rows as $row) {
+                // Never offer availability overlapping an active booking, including inconsistent old slots.
+                if (array_filter($taken,static fn($booking)=>$booking->start_at<$row->end_at && $booking->end_at>$row->start_at)) continue;
                 $free=$row->status==='free' && $row->start_at>Database::now();
-                $events[]=self::event($row,$free?'free':'busy',$free?'Свободно':'Занято',$free?(int)$row->id:0);
+                $event=self::event($row,$free?'free':'busy',$free?'Свободно':'Занято',$free?(int)$row->id:0);
+                // Personal conflicts disable booking without appearing as this teacher's appointments.
+                if ($free && array_filter($conflicts,static fn($booking)=>$booking->start_at<$row->end_at && $booking->end_at>$row->start_at)) $event['conflict']=true;
+                $events[]=$event;
             }
-            if (Auth::role($user,'student')) {
+            if ($student) {
                 $sources[]=['id'=>0,'unit'=>$rate,'label'=>'Свободный кошелёк · '.Wallet::money($rate).' USD / час','remaining'=>null];
                 $packages=Database::table('packages');
                 foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $packages WHERE student_id=%d AND tutor_id=%d AND status='open' AND remaining_units>0 ORDER BY id",$user,$tutor)) as $pack) {
                     $sources[]=['id'=>(int)$pack->id,'unit'=>(int)$pack->unit_cents,'remaining'=>(int)$pack->remaining_units,'label'=>'Абонемент №'.(int)$pack->id.' · осталось '.(int)$pack->remaining_units.' · '.Wallet::money((int)$pack->unit_cents).' USD / час'];
-                }
-                // Only this student's appointments are added, across all tutors, to avoid personal overlaps.
-                foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $bookings WHERE student_id=%d AND booking_status IN ('scheduled','disputed') AND $range",$user)) as $row) {
-                    $events[]=self::event($row,'mine','Ваше занятие',0);
                 }
             }
         } else {

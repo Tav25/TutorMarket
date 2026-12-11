@@ -97,6 +97,7 @@ final class Finance {
                 if (!$second || $second->status!=='free' || strtotime($second->end_at.' UTC')-strtotime($second->start_at.' UTC')!==3600) throw new \RuntimeException('Для двухчасового занятия нужны два свободных последовательных часа.');
                 $slots[]=$second;$end=$second->end_at;
             }
+            if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $b WHERE tutor_id=%d AND booking_status IN ('scheduled','disputed') AND start_at<%s AND end_at>%s LIMIT 1",$tutor,$end,$first->start_at))) throw new \RuntimeException('У преподавателя уже есть занятие в это время. Обновите календарь.');
             if ($wpdb->get_var($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND booking_status IN ('scheduled','disputed') AND start_at<%s AND end_at>%s LIMIT 1",$student,$end,$first->start_at))) throw new \RuntimeException('На это время у вас уже есть занятие.');
             $unit=$pack?(int)$pack->unit_cents:$rate;
             if ($quotedUnit!==null && $quotedUnit!==$unit) throw new \RuntimeException('Цена изменилась или была подменена. Обновите форму.');

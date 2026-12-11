@@ -96,11 +96,11 @@ final class Profiles {
             .self::field('description','Описание занятий','<textarea id="tcs-description" name="description" rows="6" maxlength="5000" required>'.esc_textarea($data['description']).'</textarea><small>Как вы объясняете материал, с какими задачами помогаете и как проходят встречи.</small><small data-count-for="description"></small>')
             .self::field('education','Образование — необязательно','<textarea id="tcs-education" name="education" rows="3" maxlength="1500">'.esc_textarea($data['education']).'</textarea>')
             .self::field('experience','Опыт преподавания, полных лет — необязательно','<input id="tcs-experience" name="experience" type="number" min="0" max="80" step="1" inputmode="numeric" value="'.esc_attr($data['experience']).'">').'</section>';
-        $out.='<section class="tcs-editor-card"><h3>Языки и стоимость</h3><fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
-        foreach($terms as $term) $out.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
-        $out.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
-            .self::field('rate','Стоимость часа, USD','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>').'</section>';
-        $out.=LanguageProfiles::editor($data);
+        $basics='<fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
+        foreach($terms as $term) $basics.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
+        $basics.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
+            .self::field('rate','Стоимость часа, USD','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
+        $out.=LanguageProfiles::editor($data,$basics);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
         foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
             $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="url" name="'.$key.'" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'"><small>Например: '.esc_html($example).'</small>');

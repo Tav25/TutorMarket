@@ -1,7 +1,7 @@
 <?php
 // Run only with the same disposable database opt-in as the finance suite.
 require __DIR__.'/finance-integration.php';
-use TutorMarket\Planner;use TutorMarket\Database;
+use TutorMarket\Planner;use TutorMarket\Database;use TutorMarket\Finance;
 act_mv($t2);
 $base=strtotime('tomorrow 10:00 UTC')+30*86400;
 $dates=array_map(static fn($i)=>gmdate('Y-m-d\TH:i:s\Z',$base+$i*3600),range(0,2));
@@ -26,6 +26,27 @@ check_mv(count(array_filter($public['events'],fn($e)=>$e['status']==='busy'))===
 act_mv($s1);$private=Planner::feed('student',999,$from,$until);
 check_mv(count($private['events'])===1&&$private['events'][0]['booking']===$booking,'student calendar contains only own booking regardless of tutor parameter');
 $publicMine=Planner::feed('public',$t2,$from,$until);check_mv(count(array_filter($publicMine['events'],fn($e)=>$e['status']==='mine'))===1,'public view warns about own student appointments');
+check_mv(count(array_filter($publicMine['events'],fn($e)=>$e['start']===$dates[0]))===1,'own booking is one event rather than both mine and busy');
+act_mv($t1);Planner::edit('add',$t1,[$dates[0]],'planner-other-tutor-same-hour');
+act_mv($s1);$other=Planner::feed('public',$t1,$from,$until);
+check_mv(!array_filter($other['events'],fn($e)=>$e['status']==='mine'),'booking with another teacher is never rendered in this teacher calendar');
+$conflict=array_values(array_filter($other['events'],fn($e)=>$e['start']===$dates[0]));
+check_mv(count($conflict)===1&&$conflict[0]['status']==='free'&&!empty($conflict[0]['conflict']),'personal conflict marks this teacher free slot unavailable only for its student');
+act_mv($s2);$available=Planner::feed('public',$t1,$from,$until);
+check_mv(!array_filter($available['events'],fn($e)=>!empty($e['conflict'])),'other students retain availability at the same time with another teacher');
+Finance::topup($s2,10000,'planner-conflict-funds');$balance=money_mv($s2);
+// Simulate a legacy inconsistent free slot overlapping an actual appointment.
+$legacy=slot_mv($t2,$base+1800);
+no_mv(fn()=>Finance::book($s2,$legacy,1,0,'Занято у преподавателя','planner-legacy-overlap'),'server rejects a free slot that overlaps an existing teacher booking');
+check_mv(money_mv($s2)===$balance,'rejected teacher overlap never debits the second student');
+$hidden=Planner::feed('public',$t2,$from,$until);
+check_mv(!array_filter($hidden['events'],fn($e)=>$e['slot']===$legacy),'inconsistent overlapping slot is never offered by the calendar');
+Database::query('DELETE FROM '.Database::table('slots').' WHERE id='.(int)$legacy);
+act_mv($t2);$longStart=$base+3*86400;$longDates=[gmdate('Y-m-d\TH:i:s\Z',$longStart),gmdate('Y-m-d\TH:i:s\Z',$longStart+3600)];Planner::edit('add',$t2,$longDates,'planner-long-slots');
+$longSlot=(int)$wpdb->get_var($wpdb->prepare('SELECT id FROM '.Database::table('slots').' WHERE tutor_id=%d AND start_at=%s',$t2,gmdate('Y-m-d H:i:s',$longStart)));
+act_mv($s1);Finance::book($s1,$longSlot,2,0,'Двухчасовой урок','planner-long-book');
+$long=Planner::feed('public',$t2,gmdate('Y-m-d\TH:i:s\Z',$longStart-3600),gmdate('Y-m-d\TH:i:s\Z',$longStart+3*3600));
+check_mv(count($long['events'])===1&&$long['events'][0]['status']==='mine'&&strtotime($long['events'][0]['end'])-strtotime($long['events'][0]['start'])===7200,'two-hour booking is one continuous own lesson event');
 act_mv($t2);$removed=Planner::edit('remove',$t2,[$owned[1]['slot'],$owned[2]['slot']],'planner-remove-range');
 check_mv($removed['count']===2,'teacher can remove multiple free hours');
 check_mv(Planner::edit('remove',$t2,[$owned[1]['slot'],$owned[2]['slot']],'planner-remove-range')===$removed,'repeat range removal is idempotent');

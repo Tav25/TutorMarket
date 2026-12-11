@@ -66,8 +66,8 @@ final class LanguageProfiles {
         if (in_array($host,['vm.tiktok.com','vt.tiktok.com'],true) && preg_match('~^/[A-Za-z0-9]+/?$~D',$path)) return ['service'=>'TikTok','url'=>$url];
         return null;
     }
-    public static function editor(array $data): string {
-        $out='<section class="tcs-editor-card"><h3>Языки и обучение</h3><p class="tcs-help">Отметьте уровни учеников и задачи, с которыми вы помогаете.</p>';
+    public static function editor(array $data,string $basics=''): string {
+        $out='<section class="tcs-editor-card"><h3>Языки, уровни и стоимость</h3>'.$basics.'<p class="tcs-help">Отметьте уровни учеников и задачи, с которыми вы помогаете.</p>';
         foreach (['levels'=>array_combine(self::LEVELS,self::LEVELS),'goals'=>self::GOALS] as $key=>$options) {
             $out.='<fieldset data-field="'.$key.'"><legend>'.($key==='levels'?'Уровни учеников':'Цели обучения').'</legend><div class="tcs-subject-options">';
             foreach ($options as $value=>$label) $out.='<label><input type="checkbox" name="'.$key.'[]" value="'.esc_attr($value).'" '.checked(in_array($value,$data[$key],true),true,false).'><span>'.esc_html($label).'</span></label>';

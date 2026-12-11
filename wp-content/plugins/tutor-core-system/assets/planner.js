@@ -2,7 +2,7 @@
     'use strict';
     const mounted = window.marlevoxPlanners ||= new WeakSet();
     const HOUR = 3600000;
-    const labels = {free:'Свободно',busy:'Занято',mine:'Ваше занятие',scheduled:'Забронировано',completed:'Проведено',cancelled:'Отменено',disputed:'Спор'};
+    const labels = {free:'Свободно',busy:'Занято',mine:'Ваш урок',scheduled:'Забронировано',completed:'Проведено',cancelled:'Отменено',disputed:'Спор'};
     const iso = date => date.toISOString().replace('.000Z','Z');
     const localDay = date => new Date(date.getFullYear(),date.getMonth(),date.getDate());
     const plusDay = (date,n) => new Date(date.getFullYear(),date.getMonth(),date.getDate()+n);
@@ -34,7 +34,7 @@
             this.build();this.load();
         }
         build() {
-            const r=this.root;r.replaceChildren();
+            const r=this.root;r.replaceChildren();r.dataset.mode=this.config.mode;
             const head=el('div','mv-cal-head'),heading=el('div');
             heading.append(el('p','mv-cal-eyebrow',this.config.mode==='tutor'?'ВАШЕ РАСПИСАНИЕ':this.config.mode==='student'?'ВАШ УЧЕБНЫЙ КАЛЕНДАРЬ':this.config.mode==='admin'?'РАСПИСАНИЕ ПРЕПОДАВАТЕЛЯ':'ВЫБЕРИТЕ ВРЕМЯ'));
             this.title=el('h3','mv-cal-title');heading.append(this.title);head.append(heading);
@@ -106,9 +106,9 @@
                 this.events=[];this.sources=[];this.stage.replaceChildren(button('Повторить загрузку','mv-cal-primary',()=>this.load()));this.status.textContent=error.message;
             } finally {if(sequence===this.serial){this.busy=false;this.renderTools();this.root.setAttribute('aria-busy','false');}}
         }
-        eventTitle(event) {return labels[event.status]+(event.status==='free'||event.status==='busy'?'':' · '+event.title);}
+        eventTitle(event) {return labels[event.status]+(['free','busy','mine'].includes(event.status)||event.title===labels[event.status]?'':' · '+event.title);}
         dayEvents(date) {const next=plusDay(date,1);return this.events.filter(e=>+e.start<+next&&+e.end>+date);}
-        isFree(event) {return event.status==='free' && +event.start>Date.now()&&!this.events.some(e=>e.status==='mine'&&overlaps(e,event));}
+        isFree(event) {return event.status==='free' && !event.conflict && +event.start>Date.now()&&!this.events.some(e=>['mine','busy','scheduled','disputed'].includes(e.status)&&overlaps(e,event));}
         render() {
             this.days.replaceChildren();
             if(this.view==='day')for(let n=0;n<7;n++) {
@@ -126,7 +126,10 @@
                 cell.setAttribute('aria-label',fmt(date,{day:'numeric',month:'long'})+', свободных часов: '+free+', событий: '+events.length);
                 cell.append(el('strong','',String(date.getDate())));
                 if(free)cell.append(el('span','mv-month-free','Свободно: '+free));
-                for(const event of events.filter(e=>e.status!=='free').slice(0,2))cell.append(el('span','mv-month-event mv-event-'+event.status,clock(event.start)+' '+labels[event.status]));
+                for(const event of events.filter(e=>e.status!=='free').slice(0,2)) {
+                    const item=el('span','mv-month-event mv-event-'+event.status,this.config.mode==='public'?labels[event.status]:clock(event.start)+' '+labels[event.status]);
+                    item.title=clock(event.start)+'–'+clock(event.end)+' · '+this.eventTitle(event);cell.append(item);
+                }
                 if(events.filter(e=>e.status!=='free').length>2)cell.append(el('small','','Ещё '+(events.filter(e=>e.status!=='free').length-2)));
                 grid.append(cell);
             }
@@ -148,7 +151,7 @@
                     const unavailable=start.getHours()!==hour || +start<=Date.now();cell.disabled=this.config.mode!=='tutor'||unavailable;
                     if(unavailable)cell.classList.add('mv-cell-past');body.append(cell);
                 }
-                const dayEvents=this.dayEvents(date).filter(e=>!(e.status==='busy'&&this.events.some(m=>m.status==='mine'&&+m.start<=+e.start&&+m.end>=+e.end)));
+                const dayEvents=this.dayEvents(date);
                 const pieces=dayEvents.map(event=>{
                     const start=new Date(Math.max(+event.start,+date)),end=new Date(Math.min(+event.end,+plusDay(date,1)));
                     const top=start.getHours()*60+start.getMinutes();let bottom=+end===+plusDay(date,1)?1440:end.getHours()*60+end.getMinutes();
@@ -163,10 +166,12 @@
                     const event=p.event,b=button('','mv-cal-event mv-event-'+event.status);b.dataset.event=this.events.indexOf(event);
                     b.style.top='calc('+p.top+'/60 * var(--hour-height) + 2px)';b.style.height='calc('+(p.bottom-p.top)+'/60 * var(--hour-height) - 4px)';
                     b.style.left='calc('+p.lane+' * (100% - 8px) / '+p.lanes+' + 4px)';b.style.width='calc((100% - 8px) / '+p.lanes+' - 2px)';
-                    const text=event.status==='free'&&!this.isFree(event)?'У вас занятие':this.eventTitle(event),time=clock(event.start)+'–'+clock(event.end);
-                    b.setAttribute('aria-label',text+', '+fmt(event.start,{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}));
-                    b.title=time+' · '+text;b.append(el('strong','',time),el('span','',text));
-                    if(event.status==='free'&&!this.isFree(event))b.classList.add('mv-free-blocked');body.append(b);
+                    const blocked=event.status==='free'&&!this.isFree(event);
+                    const text=blocked?'Недоступно':this.eventTitle(event),time=clock(event.start)+'–'+clock(event.end);
+                    const detail=blocked?(this.config.mode==='public'?'В это время у вас уже есть урок у другого преподавателя':'На это время уже назначено занятие'):text;
+                    b.setAttribute('aria-label',detail+', '+fmt(event.start,{day:'numeric',month:'long'})+', '+time);
+                    b.title=time+' · '+detail;b.append(el('strong','',time),el('span','',text));
+                    if(blocked)b.classList.add('mv-free-blocked');body.append(b);
                 }
                 if(sameDay(date,new Date())){const now=new Date(),line=el('div','mv-cal-now');line.style.top='calc('+(now.getHours()*60+now.getMinutes())+'/60 * var(--hour-height))';line.setAttribute('aria-label','Текущее время '+clock(now));body.append(line);}
                 column.append(body);grid.append(column);
@@ -276,10 +281,10 @@
             if(event.status==='free') {
                 if(this.config.mode==='admin'){this.open('Свободный час');this.dialog.append(this.selectedTimes([event]),el('p','','Время доступно для записи учеников.'));return;}
                 if(this.config.mode==='tutor')this.editDialog('remove',[event.slot],[event]);
-                else if(this.isFree(event))this.bookDialog([event]);else this.status.textContent='В это время у вас уже есть занятие.';
+                else if(this.isFree(event))this.bookDialog([event]);else {this.open('Время недоступно');this.dialog.append(this.selectedTimes([event]),el('p','','В это время у вас уже есть урок. Выберите другой час.'));}
                 return;
             }
-            this.open(labels[event.status]);this.dialog.append(this.selectedTimes([event]),el('p','',event.title));
+            this.open(labels[event.status]);this.dialog.append(this.selectedTimes([event]));if(event.title!==labels[event.status])this.dialog.append(el('p','',event.title));
             if(event.topic)this.dialog.append(el('p','','Тема: '+event.topic));if(event.price)this.dialog.append(el('p','','Стоимость: '+event.price));
             if(event.booking){const link=el('a','mv-cal-primary','Открыть занятие');link.href=this.lessonLink(event.booking);this.dialog.append(link);}
             else if(event.status==='mine'){const link=el('a','mv-cal-primary','Мои занятия');link.href=this.config.lessons;this.dialog.append(link);}
