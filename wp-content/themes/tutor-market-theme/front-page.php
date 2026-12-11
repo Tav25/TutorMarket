@@ -5,7 +5,7 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
     <div class="container hero-grid">
         <div class="hero-copy">
             <p class="eyebrow">ЛингВокс · иностранные языки онлайн</p>
-            <h1>Новый язык.<br><em>Ваш голос.</em></h1>
+            <h1>Новый язык —<br> <em>Новая свобода говорить.</em></h1>
             <p class="hero-description">Для путешествий, работы и общения. Найдите преподавателя, с которым будет комфортно говорить, задавать вопросы и двигаться к своей цели.</p>
             <form class="subject-search" action="<?php echo esc_url(home_url('/tutors/')); ?>" method="get">
                 <label><span class="visually-hidden">Выберите язык</span><select name="subject"><option value="0">Какой язык изучаем?</option><?php foreach ($subjects as $term): ?><option value="<?php echo (int)$term->term_id; ?>"><?php echo esc_html($term->name); ?></option><?php endforeach; ?></select></label>
@@ -26,7 +26,7 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
 </section>
 <section class="section">
     <div class="container">
-        <div class="section-heading"><div><p class="eyebrow">Разговор начинается с человека</p><h2>С кем будем учиться?</h2><p>Познакомьтесь с преподавателями и выберите своего собеседника.</p></div><a href="<?php echo esc_url(home_url('/tutors/')); ?>">Все репетиторы <span aria-hidden="true">→</span></a></div>
+        <div class="section-heading"><div><p class="eyebrow">Выберите преподавателя</p><h2>С кем будем учиться?</h2><p>Познакомьтесь с преподавателями и выберите своего собеседника.</p></div><a href="<?php echo esc_url(home_url('/tutors/')); ?>">Все репетиторы <span aria-hidden="true">→</span></a></div>
         <div class="tutor-grid">
             <?php $tutors=new WP_Query(['post_type'=>'tutor_profile','post_status'=>'publish','posts_per_page'=>3,'orderby'=>'date','order'=>'DESC','no_found_rows'=>true,'tax_query'=>[['taxonomy'=>'tutor_subject','field'=>'term_id','terms'=>array_map(static fn($term)=>(int)$term->term_id,$subjects)?:[0]]]]);
             if ($tutors->posts): foreach ($tutors->posts as $tutor) tm_design_tutor_card($tutor); else: ?>
@@ -47,7 +47,7 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
 </section>
 <section class="section">
     <div class="container">
-        <div class="section-heading"><div><p class="eyebrow">Не только занятия</p><h2>Маленькие шаги к свободной речи</h2><p>Как выбрать преподавателя, подготовиться к разговору и замечать прогресс.</p></div><a href="<?php echo esc_url(home_url('/articles/')); ?>">Все статьи <span aria-hidden="true">→</span></a></div>
+        <div class="section-heading"><div><p class="eyebrow">Полезные статьи перед уроком</p><h2>Маленькие шаги к свободной речи</h2><p>Как выбрать преподавателя, подготовиться к разговору и замечать прогресс.</p></div><a href="<?php echo esc_url(home_url('/articles/')); ?>">Все статьи <span aria-hidden="true">→</span></a></div>
         <div class="article-grid"><?php $articles=tm_design_articles(); if ($articles->posts): foreach ($articles->posts as $article) tm_design_article_card($article); else: ?><div class="empty-state"><p>Материалы готовятся к публикации.</p></div><?php endif; ?></div>
     </div>
 </section>
