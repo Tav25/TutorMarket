@@ -6,8 +6,9 @@ function check_demo($ok,$label){if(!$ok||!Finance::reconcile()['ok'])throw new R
 wp_set_current_user(1);$previous=get_option(DemoData::OPTION);$before=(int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}");
 $result=DemoData::create();$batch=get_option(DemoData::OPTION);check_demo($batch['summary']['students']===50&&$batch['summary']['tutors']===12,'demo has fifty students and twelve language tutors');
 check_demo(count($batch['users'])===62&&count($batch['profiles'])===12,'demo identities and profiles match manifest');
-foreach($batch['profiles']as$id){if(get_post_thumbnail_id($id))throw new RuntimeException('Demo must not create uploaded attachments');if(!str_contains(\TutorMarket\Profiles::photoHtml($id),'mv-demo-portrait'))throw new RuntimeException('Raster demo portrait missing');if(!get_post_meta($id,'_mv_rate_cents',true))throw new RuntimeException('USD rate missing');}
-check_demo(true,'demo profiles have integer USD rates and raster demo fallbacks without uploaded attachments');
+\TutorMarket\TutorPhotos::syncDemoPortraits();
+foreach($batch['profiles']as$index=>$id){$photo=get_post_thumbnail_id($id);if($index===0){if(!$photo||!str_contains(\TutorMarket\Profiles::photoHtml($id),'elena-sokolova-blonde'))throw new RuntimeException('Managed Elena portrait missing');}elseif($photo||!str_contains(\TutorMarket\Profiles::photoHtml($id),'mv-demo-portrait'))throw new RuntimeException('Raster demo portrait missing');if(!get_post_meta($id,'_mv_rate_cents',true))throw new RuntimeException('USD rate missing');}
+check_demo(true,'demo profiles have integer USD rates and the expected raster portraits');
 $after=(int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}");DemoData::create();check_demo((int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}")===$after,'repeat import adds no accounts or money');
 check_demo(wp_check_password('123456',get_userdata($batch['users'][0])->user_pass),'coursework password retained');
 if(!$previous){DemoData::remove();check_demo((int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}")===$before&&!get_option(DemoData::OPTION),'cleanup removes only untouched demo manifest');DemoData::create();$batch=get_option(DemoData::OPTION);}
