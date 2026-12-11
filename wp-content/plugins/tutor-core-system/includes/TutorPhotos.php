@@ -4,9 +4,7 @@ defined('ABSPATH') || exit;
 
 final class TutorPhotos {
     public const MAX_BYTES=2097152;
-    private const ELENA_PORTRAIT='elena-sokolova-blonde-v1';
     public static function hooks(): void {
-        add_action('init',[self::class,'syncDemoPortraits'],70);
         add_action('wp_ajax_tcs_profile_photo',[self::class,'upload']);
         add_action('wp_ajax_nopriv_tcs_profile_photo',static function(){wp_send_json_error(['message'=>'Войдите под аккаунтом репетитора.'],401);});
     }
@@ -36,47 +34,6 @@ final class TutorPhotos {
         $user=get_userdata((int)$post->post_author);
         if(!$user || get_user_meta($user->ID,'_tcs_demo_batch',true)!=='tm-demo-v1' || !preg_match('/^tm_demo_tutor_(0[1-9]|1[0-2])$/D',$user->user_login,$match))return null;
         return (int)$match[1]-1;
-    }
-    /** Apply the repository portrait once to the existing demo profile, including older installations. */
-    public static function syncDemoPortraits(): void {
-        $user=get_user_by('login','tm_demo_tutor_01');
-        if (!$user) return;
-        $profile=Profiles::profileId((int)$user->ID);
-        if (!$profile || self::demoIndex($profile)!==0 || get_post_meta($profile,'_mv_demo_portrait_version',true)===self::ELENA_PORTRAIT) return;
-        global $wpdb;$lock='tcs_profile_'.md5($wpdb->prefix.'|'.$user->ID);
-        if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) return;
-        try {
-            clean_post_cache($profile);
-            if (get_post_meta($profile,'_mv_demo_portrait_version',true)===self::ELENA_PORTRAIT) return;
-            $photos=get_posts(['post_type'=>'attachment','post_status'=>'inherit','numberposts'=>1,'fields'=>'ids','meta_key'=>'_mv_demo_portrait_asset','meta_value'=>self::ELENA_PORTRAIT]);
-            $photo=(int)($photos[0]??0);
-            if (!$photo || !wp_attachment_is_image($photo) || !is_file((string)get_attached_file($photo))) {
-                require_once ABSPATH.'wp-admin/includes/image.php';
-                $source=dirname(__DIR__).'/assets/elena-sokolova-blonde.png';
-                $bytes=file_get_contents($source);
-                if ($bytes===false) throw new \RuntimeException('Не удалось прочитать портрет из проекта.');
-                $upload=wp_upload_bits('elena-sokolova-blonde.png',null,$bytes);
-                if ($upload['error']) throw new \RuntimeException('Не удалось сохранить портрет в медиатеку.');
-                $result=wp_insert_attachment(['post_mime_type'=>'image/png','post_title'=>'Елена Соколова — фотография','post_author'=>(int)$user->ID,'post_status'=>'inherit'],$upload['file'],0,true);
-                if (is_wp_error($result)) {wp_delete_file($upload['file']);throw new \RuntimeException('Не удалось создать фотографию в медиатеке.');}
-                $photo=(int)$result;
-                update_post_meta($photo,'_mv_demo_portrait_asset',self::ELENA_PORTRAIT);
-                update_post_meta($photo,'_tcs_tutor_photo_owner',(int)$user->ID);
-                wp_update_attachment_metadata($photo,wp_generate_attachment_metadata($photo,$upload['file']));
-            }
-            set_post_thumbnail($profile,$photo);
-            if ((int)get_post_thumbnail_id($profile)!==$photo) throw new \RuntimeException('Не удалось обновить фотографию анкеты.');
-            // Keep an older saved draft from restoring the replaced photo on submission.
-            $draft=get_user_meta($user->ID,'_tcs_profile_draft',true);
-            if (is_array($draft) && isset($draft['values'])) {
-                $draft['values']['photo_id']=$photo;$draft['version']=wp_generate_uuid4();
-                update_user_meta($user->ID,'_tcs_profile_draft',$draft);
-                if (get_user_meta($user->ID,'_tcs_profile_draft',true)!==$draft) throw new \RuntimeException('Не удалось обновить фотографию черновика.');
-            }
-            update_post_meta($profile,'_mv_demo_portrait_version',self::ELENA_PORTRAIT);
-        } catch (\Throwable $e) {
-            error_log('MarleVox: обновление демонстрационного портрета не завершено; повтор при следующем посещении. '.$e->getMessage());
-        } finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
     }
     public static function demoHtml(int $profile,string $class): string {
         $index=self::demoIndex($profile);if($index===null)return '';
