@@ -7,7 +7,7 @@
 <a class="skip-link" href="#main-content">Перейти к содержимому</a>
 <header class="site-header">
     <div class="container header-inner">
-        <a class="brand" href="<?php echo esc_url(home_url('/')); ?>" aria-label="MarleVox — главная"><?php echo tm_design_mark(); ?><span>Marle<span>Vox</span></span></a>
+        <a class="brand" href="<?php echo esc_url(home_url('/')); ?>" aria-label="ЛингВокс — главная"><?php echo tm_design_mark(); ?><span>Линг<span>Вокс</span></span></a>
         <nav class="main-nav" id="main-navigation" aria-label="Главное меню">
             <a href="<?php echo esc_url(home_url('/tutors/')); ?>" <?php if (is_page('tutors') || is_singular('tutor_profile')) echo 'aria-current="page"'; ?>>Репетиторы</a>
             <a href="<?php echo esc_url(home_url('/articles/')); ?>" <?php if (is_page('articles') || is_singular('post')) echo 'aria-current="page"'; ?>>Статьи</a>

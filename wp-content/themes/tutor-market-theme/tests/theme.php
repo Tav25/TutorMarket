@@ -14,6 +14,8 @@ fixture(1,'page','login','Вход','[tcs_login]');fixture(2,'page','register','
 for($i=0;$i<3;$i++) {$id=201+$i;fixture($id,'tutor_profile','teacher-'.$id,'Учебный преподаватель '.($i+1),'Помогаю разобраться в теме и спокойно перейти к практике. На занятиях обсуждаем вопросы и разбираем задачи.',10+$i);$GLOBALS['postmeta'][$id]['_mv_rate_cents']=(45+$i*5)*100;$GLOBALS['users'][10+$i]=new WP_User(10+$i,['tcs_tutor'],'Учебный преподаватель '.($i+1));}
 function add_action($tag,$fn,...$args){$GLOBALS['actions'][$tag][]=$fn;}
 function add_filter($tag,$fn,...$args){$GLOBALS['filters'][$tag][]=$fn;}
+function is_admin(){return (bool)($GLOBALS['is_admin']??false);}
+function wp_html_split($html){return preg_split('~(<[^>]*>)~u',$html,-1,PREG_SPLIT_DELIM_CAPTURE);}
 function add_shortcode(...$args){}
 function shortcode_exists($tag){return $tag==='tcs_dashboard';}
 function add_theme_support(...$args){}

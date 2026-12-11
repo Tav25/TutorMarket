@@ -4,7 +4,7 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
 <section class="hero">
     <div class="container hero-grid">
         <div class="hero-copy">
-            <p class="eyebrow">MarleVox · иностранные языки онлайн</p>
+            <p class="eyebrow">ЛингВокс · иностранные языки онлайн</p>
             <h1>Новый язык.<br><em>Ваш голос.</em></h1>
             <p class="hero-description">Для путешествий, работы и общения. Найдите преподавателя, с которым будет комфортно говорить, задавать вопросы и двигаться к своей цели.</p>
             <form class="subject-search" action="<?php echo esc_url(home_url('/tutors/')); ?>" method="get">
@@ -51,5 +51,5 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
         <div class="article-grid"><?php $articles=tm_design_articles(); if ($articles->posts): foreach ($articles->posts as $article) tm_design_article_card($article); else: ?><div class="empty-state"><p>Материалы готовятся к публикации.</p></div><?php endif; ?></div>
     </div>
 </section>
-<section class="section" style="padding-top:0"><div class="container"><div class="teacher-cta"><div><h2>Знаете язык.<br>Помогите заговорить другим.</h2><p>Расскажите о своём языке, опыте и подходе к занятиям. Найдите учеников в MarleVox.</p></div><a class="button" href="<?php echo esc_url(home_url('/register/')); ?>">Стать репетитором <span aria-hidden="true">→</span></a></div></div></section>
+<section class="section" style="padding-top:0"><div class="container"><div class="teacher-cta"><div><h2>Знаете язык.<br>Помогите заговорить другим.</h2><p>Расскажите о своём языке, опыте и подходе к занятиям. Найдите учеников в ЛингВокс.</p></div><a class="button" href="<?php echo esc_url(home_url('/register/')); ?>">Стать репетитором <span aria-hidden="true">→</span></a></div></div></section>
 <?php get_footer(); ?>

@@ -9,7 +9,7 @@ preg_match_all('/<h2\b[^>]*id=["\']([^"\']+)["\'][^>]*>(.*?)<\/h2>/is',$current-
         <span class="chip"><?php echo esc_html($topic?:'Обучение'); ?></span>
         <h1><?php the_title(); ?></h1>
         <?php if ($current->post_excerpt): ?><p><?php echo esc_html($current->post_excerpt); ?></p><?php endif; ?>
-        <div class="article-meta"><span>Редакция MarleVox</span><span aria-hidden="true">·</span><span><?php echo esc_html(get_the_date('d.m.Y')); ?></span><span aria-hidden="true">·</span><span><?php echo tm_design_reading_minutes($current->post_content); ?> мин чтения</span></div>
+        <div class="article-meta"><span>Редакция ЛингВокс</span><span aria-hidden="true">·</span><span><?php echo esc_html(get_the_date('d.m.Y')); ?></span><span aria-hidden="true">·</span><span><?php echo tm_design_reading_minutes($current->post_content); ?> мин чтения</span></div>
     </header>
     <div class="article-hero cover-<?php echo esc_attr($variant); ?>"><?php tm_design_cover($variant); ?></div>
     <div class="article-layout">
