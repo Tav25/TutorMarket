@@ -38,7 +38,10 @@ final class TutorPhotos {
     public static function demoHtml(int $profile,string $class): string {
         $index=self::demoIndex($profile);if($index===null)return '';
         $x=($index%4)*100/3;$y=intdiv($index,4)*50;
-        $style='display:inline-block;width:var(--mv-portrait-size,96px);height:var(--mv-portrait-size,96px);flex-shrink:0;background-image:url('.plugins_url('assets/demo-tutors.png',dirname(__DIR__).'/tutor-core-system.php').');background-size:400% 300%;background-position:'.$x.'% '.$y.'%;background-repeat:no-repeat;';
+        $asset=$index===0?'assets/elena-sokolova-blonde.png':'assets/demo-tutors.png';
+        $size=$index===0?'cover':'400% 300%';
+        $position=$index===0?'center':$x.'% '.$y.'%';
+        $style='display:inline-block;width:var(--mv-portrait-size,96px);height:var(--mv-portrait-size,96px);flex-shrink:0;background-image:url('.plugins_url($asset,dirname(__DIR__).'/tutor-core-system.php').');background-size:'.$size.';background-position:'.$position.';background-repeat:no-repeat;';
         return '<span class="'.esc_attr($class).' mv-demo-portrait" role="img" aria-label="'.esc_attr('Демонстрационный портрет: '.get_post_field('post_title',$profile)).'" style="'.esc_attr($style).'"></span>';
     }
     public static function upload(): void {
