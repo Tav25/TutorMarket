@@ -149,6 +149,23 @@ check($beforeUsers===serialize($GLOBALS['users'])&&$beforeProfiles===serialize(a
 check((bool)get_page_by_path('articles'),'articles page created');
 check(tm_design_reading_minutes('одно два три')===1,'reading time is calculated');
 $catalog=do_shortcode('[tcs_catalog]');check(str_contains($catalog,'class="tm-entry tm-catalog"')&&str_contains($catalog,'name="subject"')&&str_contains($catalog,'name="max_price"'),'catalog styling preserves existing filter fields');
+
+check(str_contains($catalog,'class="tutor-card mv-tutor-card"')&&str_contains($catalog,'Посмотреть анкету'),'catalog uses shared tutor card');
+$cardPost=get_post(201);
+update_post_meta(201,'_mv_levels',['A1','A2','B1']);
+update_post_meta(201,'_mv_goals',['conversation','travel']);
+update_post_meta(201,'_mv_native','1');
+$card=\TutorMarket\Profiles::publicCard($cardPost,['average'=>4.1,'votes'=>13]);
+check(str_contains($card,'$45')&&str_contains($card,'4,1')&&str_contains($card,'Оценок: 13'),'card displays stored USD price and actual rating');
+check(strpos($card,'tutor-rating')<strpos($card,'mv-card-levels')&&strpos($card,'mv-card-levels')<strpos($card,'mv-card-footer'),'card hierarchy puts rating first and action last');
+check(str_contains($card,'Английский язык')&&str_contains($card,'Носитель языка')&&str_contains($card,'Разговорная практика')&&str_contains($card,'>B1<'),'card retains languages native status levels and goals');
+check(str_contains($card,'href="http://theme.test/teacher-201/"')&&str_contains($card,'aria-label="Посмотреть анкету:'),'card links to the correct profile');
+$beforeRate=get_post_meta(201,'_mv_rate_cents',true);update_post_meta(201,'_mv_rate_cents',4555);
+check(str_contains(\TutorMarket\Profiles::publicCard($cardPost),'$45.55'),'fractional USD rate is not rounded or truncated');
+update_post_meta(201,'_mv_rate_cents',$beforeRate);
+ob_start();tm_design_tutor_card($cardPost);$homeCard=ob_get_clean();
+check($homeCard===\TutorMarket\Profiles::publicCard($cardPost,null,'h3')&&str_contains($homeCard,'Пока без оценок'),'homepage uses same renderer and honest missing rating state');
+
 $_COOKIE['tcs_csrf']=str_repeat('a',64);
 $register=do_shortcode('[tcs_register]');check(str_contains($register,'name="role"')&&str_contains($register,'maxlength="6"')&&str_contains($register,'value="tcs_register"'),'registration preserves handler and accepted password rule');
 $preview=sys_get_temp_dir().'/tutormarket-theme-preview';if(!is_dir($preview))mkdir($preview,0777,true);

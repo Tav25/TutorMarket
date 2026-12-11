@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.9.0';
+const TM_DESIGN_VERSION='0.9.1';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 
@@ -51,21 +51,8 @@ function tm_design_rating(int $tutor): string {
     return '<div class="tutor-rating"><span class="star" aria-hidden="true">★</span> '.esc_html(number_format($ratings[$tutor]['average'],1,',','')).' из 5 · Оценок: '.(int)$ratings[$tutor]['votes'].'</div>';
 }
 function tm_design_tutor_card(\WP_Post $post): void {
-    $terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);
-    $price=\TutorMarket\Profiles::rate((int)$post->ID);
-    ?>
-    <article class="tutor-card">
-        <div class="tutor-card-top">
-            <div class="tutor-avatar" aria-hidden="true"><?php $photo=\TutorMarket\Profiles::photoHtml((int)$post->ID,'tm-avatar-photo');if($photo)echo $photo;else echo esc_html(tm_design_initial($post->post_title)); ?></div>
-            <div><h3><a href="<?php echo esc_url(get_permalink($post)); ?>"><?php echo esc_html($post->post_title); ?></a></h3><span class="muted"><small>Онлайн-репетитор</small></span></div>
-        </div>
-        <?php echo \TutorMarket\LanguageProfiles::details((int)$post->ID); ?>
-        <p><?php echo esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),22)); ?></p>
-        <div class="tutor-price"><?php echo esc_html($price); ?> USD <small>/ час</small></div>
-        <?php echo tm_design_rating((int)$post->post_author); ?>
-        <a class="button button-secondary" href="<?php echo esc_url(get_permalink($post)); ?>">Посмотреть анкету <span aria-hidden="true">→</span></a>
-    </article>
-    <?php
+    $ratings=\TutorMarket\Ratings::summaries([(int)$post->post_author]);
+    echo \TutorMarket\Profiles::publicCard($post,$ratings[(int)$post->post_author]??null,'h3');
 }
 function tm_design_reading_minutes(string $content): int {
     $words=preg_match_all('/[\p{L}\p{N}]+/u',wp_strip_all_tags($content));

@@ -1,7 +1,7 @@
 /*
 Theme Name: MarleVox
 Description: Языковая платформа MarleVox с растровыми иллюстрациями и фиолетовым акцентом.
-Version: 0.9.0
+Version: 0.9.1
 Requires at least: 6.6
 Requires PHP: 8.3
 Text Domain: tutor-market-theme
@@ -55,3 +55,36 @@ Text Domain: tutor-market-theme
 .mv-package-form{padding:20px;margin:20px 0;background:#faf8ff;border:1px solid var(--line);border-radius:14px}.mv-package-form label,.profile-panel .tcs-schedule>label{display:grid;gap:8px;margin:16px 0;font-size:13px;font-weight:550}.mv-package-form select,.profile-panel .tcs-schedule select,.profile-panel .tcs-schedule textarea{width:100%;min-width:0}.mv-package-form button{margin-top:12px}.mv-package-form [data-package-total]{color:#5032a5;font-weight:600;font-size:14px}.mv-package-form [role=status]:not(:empty){margin-top:16px;font-size:13px}.mv-reviews article{padding:18px 0;border-top:1px solid var(--line);font-size:14px}.mv-review-text{line-height:1.8;overflow-wrap:anywhere}time[data-local-time]{font-variant-numeric:tabular-nums}
 
 .tutor-avatar{--mv-portrait-size:100%}.tutor-avatar .tm-avatar-photo{display:block;width:100%;height:100%;object-fit:cover}.profile-portrait.mv-demo-portrait{--mv-portrait-size:120px;border-radius:20px}.tm-catalog .tcs-profile-thumbnail.mv-demo-portrait{--mv-portrait-size:88px;border-radius:20px}
+
+/* Shared MarleVox tutor card: use the existing theme tokens and chip/button styles. */
+.tutor-card.mv-tutor-card,.tm-catalog>article.tutor-card.mv-tutor-card{
+    padding:20px;border-radius:16px;background:var(--white);border:1px solid var(--line);box-shadow:var(--shadow);
+    display:flex;flex-direction:column;gap:12px;min-width:0;
+}
+.tm-catalog>article.tutor-card.mv-tutor-card::before{display:none}
+.mv-tutor-card .tutor-card-top{display:flex;align-items:flex-start;gap:12px;margin:0}
+.mv-tutor-card .tutor-avatar{width:88px;height:88px;flex:0 0 88px;border-radius:12px;overflow:hidden;background:var(--lavender)}
+.mv-tutor-card .tutor-avatar .tm-avatar-photo{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.mv-tutor-card .mv-card-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mv-tutor-card .mv-card-name,.tm-catalog>article.mv-tutor-card .mv-card-name{font-size:20px;line-height:1.2;margin:0;letter-spacing:-.035em}
+.mv-tutor-card .mv-card-name a{color:var(--ink)}
+.mv-tutor-card .mv-card-languages{font-size:13px;line-height:1.45;font-weight:550;color:var(--purple)}
+.mv-tutor-card .tutor-rating{font-size:13px;line-height:1.45;margin:0;overflow-wrap:anywhere}
+.mv-tutor-card .tutor-rating strong{color:var(--ink)}
+.mv-tutor-card .mv-card-details{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.mv-tutor-card .mv-card-levels{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mv-tutor-card .mv-card-label{font-size:13px;color:var(--muted);font-weight:550}
+.mv-tutor-card .mv-card-tags{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.mv-tutor-card .mv-chip{margin:0;font-size:12px;line-height:1.4;padding:4px 8px;max-width:100%;white-space:normal}
+.mv-tutor-card .mv-card-goal{background:var(--surface);color:var(--muted)}
+.mv-tutor-card .mv-card-description,.tm-catalog>article.mv-tutor-card .mv-card-description{font-size:14px;line-height:1.55;margin:0;color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.mv-tutor-card .mv-card-footer{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.mv-tutor-card .tutor-price{font-size:26px;line-height:1.2;margin:0;color:var(--ink)}
+.mv-tutor-card .tutor-price small{font-size:13px}
+.mv-tutor-card .button.mv-profile-link,.tm-catalog>article.mv-tutor-card .button.mv-profile-link{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;padding:12px 14px;margin:0;border:1px solid transparent;border-radius:12px;background:var(--purple);color:var(--white);font-size:14px;font-weight:600}
+.mv-tutor-card .button.mv-profile-link:hover,.tm-catalog>article.mv-tutor-card .button.mv-profile-link:hover{background:var(--purple-dark);color:var(--white)}
+@media(max-width:420px){
+    .tutor-card.mv-tutor-card,.tm-catalog>article.tutor-card.mv-tutor-card{padding:16px}
+    .mv-tutor-card .tutor-avatar{width:76px;height:76px;flex-basis:76px}
+    .mv-tutor-card .mv-card-name,.tm-catalog>article.mv-tutor-card .mv-card-name{font-size:18px}
+}

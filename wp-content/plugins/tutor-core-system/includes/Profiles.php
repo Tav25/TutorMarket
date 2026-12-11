@@ -235,6 +235,47 @@ final class Profiles {
         return $value===''?'':Wallet::money((int)$value);
     }
 
+    /** Shared read-only card for the homepage and public tutor catalogue. */
+    public static function publicCard(\WP_Post $post,?array $rating=null,string $heading='h2'): string {
+        $id=(int)$post->ID;
+        $heading=$heading==='h3'?'h3':'h2';
+        $url=esc_url(get_permalink($post));
+        $name=esc_html($post->post_title);
+        $data=LanguageProfiles::values($id);
+        $names=wp_get_object_terms($id,'tutor_subject',['fields'=>'names']);
+        $languages=is_wp_error($names)?[]:array_intersect(LanguageProfiles::LANGUAGES,$names);
+        $photo=self::photoHtml($id,'tm-avatar-photo');
+        $initial=preg_match('/[\p{L}\p{N}]/u',$post->post_title,$match)?$match[0]:'T';
+        $out='<article class="tutor-card mv-tutor-card"><div class="tutor-card-top"><div class="tutor-avatar" aria-hidden="true">'.($photo?:esc_html($initial)).'</div><div class="mv-card-identity"><'.$heading.' class="mv-card-name"><a href="'.$url.'">'.$name.'</a></'.$heading.'>';
+        if ($languages) $out.='<div class="mv-card-languages">'.esc_html(implode(' · ',$languages)).'</div>';
+        if (!empty($rating['votes'])) {
+            $out.='<div class="tutor-rating"><span class="star" aria-hidden="true">★</span> <strong>'.esc_html(number_format((float)$rating['average'],1,',','')).'</strong><span class="mv-card-votes"> из 5 · Оценок: '.(int)$rating['votes'].'</span></div>';
+        } else $out.='<div class="tutor-rating">Пока без оценок</div>';
+        $out.='</div></div><div class="mv-card-details">';
+        if ($data['native']==='1') $out.='<div class="mv-card-tags"><span class="mv-chip mv-native-chip">Носитель языка</span></div>';
+        $levels=array_intersect(LanguageProfiles::LEVELS,$data['levels']);
+        if ($levels) {
+            $out.='<div class="mv-card-levels"><span class="mv-card-label">Уровни</span><div class="mv-card-tags">';
+            foreach ($levels as $level) $out.='<span class="mv-chip">'.esc_html($level).'</span>';
+            $out.='</div></div>';
+        }
+        $goals=array_intersect_key(LanguageProfiles::GOALS,array_flip($data['goals']));
+        if ($goals) {
+            $out.='<div class="mv-card-tags" aria-label="Цели обучения">';
+            foreach ($goals as $goal) $out.='<span class="mv-chip mv-card-goal">'.esc_html($goal).'</span>';
+            $out.='</div>';
+        }
+        $out.='</div>';
+        $description=trim(wp_strip_all_tags($post->post_content));
+        if ($description!=='') $out.='<p class="mv-card-description">'.esc_html(wp_trim_words($description,22)).'</p>';
+        $rate=self::rate($id);
+        $price=$rate===''?'':(str_ends_with($rate,'.00')?substr($rate,0,-3):$rate);
+        $out.='<div class="mv-card-footer">';
+        if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' USD').'">$'.esc_html($price).'</span> <small>/ час</small></div>';
+        else $out.='<div class="tutor-price"><small>Цена не указана</small></div>';
+        return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a></div></article>';
+    }
+
     public static function catalog(): string {
         $filters=LanguageProfiles::filters();
         $page=isset($_GET['tcs_page'])&&is_scalar($_GET['tcs_page'])?max(1,min(100000,absint($_GET['tcs_page']))):1;
@@ -242,11 +283,7 @@ final class Profiles {
         $out=LanguageProfiles::filterForm($filters).'<div class="mv-catalog-summary"><p>Преподавателей найдено: <strong>'.(int)$q->found_posts.'</strong></p></div>';
         if (!$q->posts) return $out.'<div class="mv-empty"><h2>Пока нет подходящих преподавателей</h2><p>Попробуйте другой язык или уберите часть фильтров.</p><a href="'.esc_url(home_url('/tutors/')).'">Сбросить фильтры</a></div>';
         $ratings=Ratings::summaries(array_map(static fn($post)=>(int)$post->post_author,$q->posts));
-        foreach ($q->posts as $post) {
-            $rate=self::rate((int)$post->ID);
-            $out.='<article class="mv-tutor-card">'.self::photoHtml((int)$post->ID).'<h2><a href="'.esc_url(get_permalink($post)).'">'.esc_html($post->post_title).'</a></h2><p class="mv-card-price">'.esc_html($rate).' USD <small>/ 60 минут</small></p>'
-                .LanguageProfiles::details((int)$post->ID).Ratings::summary($ratings[(int)$post->post_author]??null).'<p>'.esc_html(wp_trim_words(wp_strip_all_tags($post->post_content),28)).'</p><a class="mv-profile-link" href="'.esc_url(get_permalink($post)).'">Анкета и свободное время →</a></article>';
-        }
+        foreach ($q->posts as $post) $out.=self::publicCard($post,$ratings[(int)$post->post_author]??null);
         if ($q->max_num_pages>1) $out.='<nav class="mv-pagination" aria-label="Страницы каталога">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',add_query_arg(array_merge($filters,['tcs_page'=>999999999]),home_url('/tutors/'))),'format'=>'','current'=>$page,'total'=>$q->max_num_pages]).'</nav>';
         return $out;
     }
