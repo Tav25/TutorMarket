@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!deploy/
+!deploy/amvera/
+!deploy/amvera/**
+!wp-content/
+!wp-content/plugins/
+!wp-content/plugins/tutor-core-system/
+!wp-content/plugins/tutor-core-system/**
+!wp-content/themes/
+!wp-content/themes/tutor-market-theme/
+!wp-content/themes/tutor-market-theme/**
+wp-content/plugins/tutor-core-system/tests/
+wp-content/themes/tutor-market-theme/tests/

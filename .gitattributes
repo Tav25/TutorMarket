@@ -1,0 +1,5 @@
+# Deployment scripts run inside Linux containers, including builds from Windows.
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+amvera.yml text eol=lf
+*.sh text eol=lf
