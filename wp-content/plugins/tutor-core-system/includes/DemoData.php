@@ -6,9 +6,42 @@ defined('ABSPATH') || exit;
 final class DemoData {
     public const OPTION='tcs_demo_dataset_v1';
     public const TAG='tm-demo-v1';
+    public const HOURLY_RATES=[10,15,18,16,12,20,14,22,17,19,18,22];
     public static function hooks(): void {
         add_action('wp_ajax_tcs_demo_data',[self::class,'handle']);
         add_action('init',[self::class,'installCoursework'],50);
+        add_action('init',[self::class,'updateCourseworkRates'],70);
+    }
+    /** Upgrade existing demo profiles as well as fresh datasets; keep financial snapshots intact. */
+    public static function updateCourseworkRates(): void {
+        global $wpdb;
+        foreach (self::HOURLY_RATES as $index=>$dollars) {
+            $user=get_user_by('login',sprintf('tm_demo_tutor_%02d',$index+1));
+            if (!$user || get_user_meta($user->ID,'_tcs_demo_batch',true)!==self::TAG || !Auth::role((int)$user->ID,'tutor')) continue;
+            $profile=Profiles::profileId((int)$user->ID);$cents=$dollars*100;$version='affordable-v1:'.$cents;
+            if (!$profile || get_post_meta($profile,'_tcs_demo_batch',true)!==self::TAG || get_post_meta($profile,'_mv_demo_rate_version',true)===$version) continue;
+            $lock='tcs_profile_'.md5($wpdb->prefix.'|'.$user->ID);
+            if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) continue;
+            try {
+                clean_post_cache($profile);clean_user_cache((int)$user->ID);
+                if (get_post_meta($profile,'_mv_demo_rate_version',true)===$version) continue;
+                Database::transaction(static function() use ($profile,$user,$cents,$version) {
+                    update_post_meta($profile,'_mv_rate_cents',$cents);
+                    if ((int)get_post_meta($profile,'_mv_rate_cents',true)!==$cents) throw new \RuntimeException('Не удалось сохранить учебную ставку.');
+                    $draft=get_user_meta($user->ID,'_tcs_profile_draft',true);
+                    if (is_array($draft) && isset($draft['values'])) {
+                        $draft['values']['rate']=Wallet::money($cents);$draft['version']=wp_generate_uuid4();
+                        update_user_meta($user->ID,'_tcs_profile_draft',$draft);
+                        if (get_user_meta($user->ID,'_tcs_profile_draft',true)!==$draft) throw new \RuntimeException('Не удалось обновить ставку черновика.');
+                    }
+                    update_post_meta($profile,'_mv_demo_rate_version',$version);
+                    if (get_post_meta($profile,'_mv_demo_rate_version',true)!==$version) throw new \RuntimeException('Не удалось сохранить отметку обновления ставок.');
+                });
+            } catch (\Throwable $e) {
+                clean_post_cache($profile);clean_user_cache((int)$user->ID);
+                error_log('MarleVox: обновление учебных ставок будет повторено. '.$e->getMessage());
+            } finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
+        }
     }
     /** One-time installation for the coursework, on the next administrator visit. */
     public static function installCoursework(): void {
@@ -79,7 +112,7 @@ final class DemoData {
         $students=[];
         for($i=0;$i<50;$i++) $students[]=['name'=>$first[$i%10].' '.($i%2?$female[intdiv($i,10)]:$last[intdiv($i,10)]),'login'=>sprintf('tm_demo_student_%02d',$i+1)];
         $names=['Елена Соколова','Андрей Левицкий','Наталья Морозова','Павел Козлов','Ольга Бельская','Сергей Новик','Татьяна Волкова','Дмитрий Орлов','Ирина Климович','Михаил Гриневич','Алина Карпова','Виктор Руденко'];
-        $rates=[45,50,40,55,35,60,42,48,38,52,46,65];$tutors=[];
+        $rates=self::HOURLY_RATES;$tutors=[];
         foreach ($names as $i=>$name) {
             $language=LanguageProfiles::demo($i);
             $tutors[]=['name'=>$name,'subject'=>$language['language'],'education'=>$language['education'],'experience'=>(int)$language['experience'],'rate'=>$rates[$i].'.00','description'=>$language['description'],'login'=>sprintf('tm_demo_tutor_%02d',$i+1)];
