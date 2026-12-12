@@ -102,10 +102,37 @@ check(LanguageProfiles::values(201)===$state&&get_userdata(10)!==false,'hiding r
 $r=profileRequest(10,$next,'submit');check($r->success&&get_post(201)->post_status==='pending','hidden profile can be resubmitted for moderation');
 $_GET=['subject'=>'2','level'=>'B1','goal'=>'travel','native'=>'1','min_price'=>'20','max_price'=>'60'];
 $args=LanguageProfiles::query(LanguageProfiles::filters(),2);
-check($args['paged']===2&&count($args['meta_query'])===6&&$args['tax_query'][0]['terms']===[2],'combined filters apply before pagination');
+check($args['paged']===2&&count($args['meta_query'])===4&&isset($args['post__in'])&&$args['tax_query'][0]['terms']===[2],'combined filters apply before pagination');
 $_GET=['subject'=>'1'];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['tax_query'][0]['terms']===[0],'old subject filter cannot expose non-language profiles');
 $_GET=['rating'=>'4.5'];$GLOBALS['rating_authors']=[10];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['author__in']===[10],'rating restricts authors before pagination');
 $GLOBALS['rating_authors']=[];$args=LanguageProfiles::query(LanguageProfiles::filters(),1);check($args['author__in']===[0],'no rating matches returns no authors');
+// Two-language settings must survive drafts and submission without leaking levels/native flags.
+$GLOBALS['terms'][]=(object)['term_id'=>50,'name'=>'Испанский язык'];
+$multi=$next;$multi['subjects']=[2,50];unset($multi['levels'],$multi['native']);
+$multi['language_settings_present']='1';
+$multi['language_settings']=[2=>['levels'=>['C1','C2'],'native'=>'1'],50=>['levels'=>['A1','A2'],'native'=>'0']];
+$oldPublic=LanguageProfiles::values(201);
+$r=profileRequest(10,$multi,'draft');check($r->success,'two-language draft saves');
+check(Profiles::values(10)['language_settings']===$multi['language_settings'],'draft restores each language independently');
+check(LanguageProfiles::values(201)===$oldPublic,'private language draft leaves public settings unchanged');
+$mapSnapshot=serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']]);$GLOBALS['fail_meta']='_mv_language_settings';
+$r=profileRequest(10,$multi,'submit');check(!$r->success&&serialize([$GLOBALS['posts'],$GLOBALS['postmeta'],$GLOBALS['meta']])===$mapSnapshot,'failed language map write rolls back entire submission and keeps draft');$GLOBALS['fail_meta']='';
+$r=profileRequest(10,$multi,'submit');check($r->success,'two-language profile enters moderation');
+check(get_post_meta(201,'_mv_language_settings',true)===$multi['language_settings'],'canonical per-language settings persist');
+check(LanguageProfiles::matchesLanguage(201,2,'C2',true)&&!LanguageProfiles::matchesLanguage(201,50,'C2')&&!LanguageProfiles::matchesLanguage(201,50,'A1',true),'levels and native flags match the same language');
+$bad=$multi;$bad['language_settings'][50]['levels']=[];check(isset(Profiles::validatePayload($bad,true,10)['errors']['language_settings.50']),'every selected language needs a level on submit');
+check(!Profiles::validatePayload($bad,false,10)['errors'],'incomplete language levels may be saved as draft');
+$bad=$multi;$bad['language_settings'][99]=['levels'=>['A1']];check(isset(Profiles::validatePayload($bad,true,10)['errors']['language_settings']),'unselected language settings rejected');
+foreach([['C3'],[['A1']]] as $invalidLevels){$bad=$multi;$bad['language_settings'][50]['levels']=$invalidLevels;check(isset(Profiles::validatePayload($bad,true,10)['errors']['language_settings.50']),'invalid per-language level rejected');}
+$bad=$multi;$bad['language_settings'][50]['native']=['1'];check(isset(Profiles::validatePayload($bad,true,10)['errors']['language_settings.50']),'nested native value rejected');
+$single=$multi;$single['subjects']=[50];$single['language_settings']=[50=>$multi['language_settings'][50]];
+$r=profileRequest(10,$single,'submit');check($r->success&&array_keys(LanguageProfiles::values(201)['language_settings'])===[50],'removed language does not retain settings in saved profile');
+update_user_meta(10,'_tcs_profile_draft',['values'=>['subjects'=>[2],'levels'=>['B1'],'native'=>'1']]);
+check(Profiles::values(10)['language_settings']===[2=>['levels'=>['B1'],'native'=>'1']],'legacy draft converted from draft subjects rather than published settings');
+delete_user_meta(10,'_tcs_profile_draft');
+$legacy=LanguageProfiles::withSettings(['levels'=>['B1'],'native'=>'1'],[2,50]);
+check($legacy['legacy_native']&&$legacy['language_settings'][2]['levels']===['B1']&&$legacy['language_settings'][50]['native']==='0','legacy levels preserved without assigning ambiguous native status to every language');
+unset($GLOBALS['postmeta'][201]['_mv_language_settings']);
 $_GET=[];$GLOBALS['actor']=99;LanguageProfiles::seed();
 $beforeIds=array_keys($GLOBALS['users']);unset($GLOBALS['postmeta'][201]['_mv_adapted']);LanguageProfiles::adaptLegacy();
 check(str_starts_with(get_post(201)->post_content,'Английский язык')&&$GLOBALS['profile_terms'][201] === [2],'legacy profile is rewritten as language teacher');

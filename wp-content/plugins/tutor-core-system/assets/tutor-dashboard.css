@@ -61,3 +61,15 @@
 @media(max-width:700px){.mv-agenda-heading{flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:18px}.mv-agenda-heading h2{font-size:26px}.mv-agenda-heading>div>p:last-child{font-size:12px}.mv-agenda-calendar-link{min-height:36px;font-size:11px;padding:8px 12px}.mv-agenda-filters{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:4px}.mv-agenda-filters a{padding:9px 8px;text-align:center;font-size:11px}.mv-agenda-meta{font-size:10px;gap:8px;margin-bottom:24px}.mv-agenda-meta>a{margin-left:0}.tcs-tutor-content .mv-agenda-day-title{font-size:13px!important;flex-wrap:wrap;gap:8px}.mv-lesson-main{grid-template-columns:100px minmax(0,1fr);gap:14px;padding:17px 16px}.mv-lesson-time{min-height:57px}.mv-lesson-time>div{font-size:15px;gap:2px}.mv-lesson-time small{font-size:10px}.mv-lesson-person h4{font-size:15px!important}.mv-lesson-person .mv-lesson-caption{font-size:8px}.mv-lesson-person .mv-lesson-topic{font-size:11px}.mv-lesson-side{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #f2eef7;padding-top:12px}.mv-lesson-status{font-size:9px;padding:5px 7px}.mv-lesson-side form.tcs-schedule{max-width:58%}.tcs-tutor-content .mv-lesson-side .tcs-schedule>button,.mv-lesson-primary{font-size:10px;min-height:36px;padding:8px 10px}.mv-lesson-side .mv-lesson-note{font-size:9px;max-width:50%}.mv-lesson-details>summary{padding:9px 16px;font-size:10px}.mv-lesson-details-body{padding:14px 16px}.mv-lesson-finance{grid-template-columns:1fr;gap:11px;padding:12px}.mv-lesson-finance div{display:flex;justify-content:space-between;gap:12px}.mv-lesson-finance dt{font-size:10px;margin:0}.mv-lesson-finance dd{font-size:11px;text-align:right}.mv-lesson-details-body>p{font-size:11px}.mv-lesson-side [role=status]{font-size:10px}.mv-lesson-details>summary>span{font-size:9px}}
 
 .tcs-tutor-content .mv-lesson-side form.tcs-schedule{border:0!important;padding:0!important;background:transparent!important}
+
+/* Language-specific teaching settings. */
+.tcs-profile-editor .mv-language-editor{padding:18px;border:1px solid #e8e1f4;border-radius:14px;background:#faf8ff;margin:20px 0}
+.tcs-profile-editor .mv-language-editor[hidden]{display:none}
+.tcs-profile-editor .mv-language-editor legend{padding:0 6px;font-size:15px}
+.mv-language-levels{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.mv-language-levels label{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid #e1d9ef;border-radius:9px;background:#fff;cursor:pointer}
+.mv-language-levels label:has(input:checked){background:#eee7fc;border-color:#9673dd;color:#5032a5}
+.mv-language-levels input{width:18px;height:18px;accent-color:#6545c1}
+.mv-language-summary{padding:10px 0;border-bottom:1px solid #eee8f5;min-width:0}
+.mv-language-name{display:block;font-size:13px;margin-bottom:8px}
+.mv-language-summary .mv-card-tags{display:flex;gap:6px;flex-wrap:wrap}

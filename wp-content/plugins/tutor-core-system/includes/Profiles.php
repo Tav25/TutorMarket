@@ -61,7 +61,11 @@ final class Profiles {
             'experience'=>$id?(string)get_post_meta($id,'_tcs_experience',true):'','photo_id'=>$id?(int)get_post_thumbnail_id($id):0,'subjects'=>array_map('intval',$subjects),'links'=>$links];
         $data=array_merge($data,LanguageProfiles::values($id));
         $draft=get_user_meta($user,'_tcs_profile_draft',true);
-        return $withDraft && is_array($draft) && isset($draft['values'])?array_replace($data,$draft['values']):$data;
+        if ($withDraft && is_array($draft) && isset($draft['values'])) {
+            $data=array_replace($data,$draft['values']);
+            return LanguageProfiles::withSettings($data,$data['subjects'],$draft['values']['language_settings']??null);
+        }
+        return $data;
     }
     public static function revision(int $user): string {
         $id=self::profileId($user);$post=$id?get_post($id):null;
@@ -139,7 +143,7 @@ final class Profiles {
             if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]='Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
         }
         if (!TutorPhotos::owns($data['photo_id'],$user,self::profileId($user))) $errors['photo_id']='Фотография недоступна. Загрузите своё изображение или уберите фото.';
-        $language=LanguageProfiles::validate($raw,$submit);
+        $language=LanguageProfiles::validate($raw,$submit,$data['subjects']);
         return ['values'=>array_merge($data,$language['values']),'errors'=>array_merge($errors,$language['errors'])];
     }
 
@@ -151,6 +155,7 @@ final class Profiles {
         $raw=[];foreach(['title','description','education','experience','rate','photo_id','google_meet','zoom','telegram','native','certificates','certificate_url','video'] as $key) $raw[$key]=Auth::value($key);
         $raw['subjects']=isset($_POST['subjects'])?wp_unslash($_POST['subjects']):[];
         foreach (['levels','goals'] as $key) $raw[$key]=isset($_POST[$key])?wp_unslash($_POST[$key]):[];
+        if (isset($_POST['language_settings_present'])) $raw['language_settings']=isset($_POST['language_settings'])?wp_unslash($_POST['language_settings']):[];
         if ($raw['native']==='') $raw['native']='0';
         $result=$intent==='hide'?['values'=>self::values($user,false),'errors'=>[]]:self::validatePayload($raw,$intent==='submit',$user);
         if ($result['errors']) wp_send_json_error(['errors'=>$result['errors'],'message'=>'Исправьте отмеченные поля.'],422);
@@ -194,6 +199,8 @@ final class Profiles {
                     update_post_meta($id,'_mv_'.$key,wp_slash($data[$key]));
                     if (get_post_meta($id,'_mv_'.$key,true)!==$data[$key]) throw new \RuntimeException('Не удалось сохранить языковую анкету.');
                 }
+                update_post_meta($id,'_mv_language_settings',wp_slash($data['language_settings']));
+                if (get_post_meta($id,'_mv_language_settings',true)!==$data['language_settings']) throw new \RuntimeException('Не удалось сохранить уровни языков.');
                 update_post_meta($id,'_mv_adapted','1');
                 if (is_wp_error(wp_set_object_terms($id,$data['subjects'],'tutor_subject'))) throw new \RuntimeException('Не удалось сохранить языки.');
                 if ($data['photo_id']) set_post_thumbnail($id,$data['photo_id']); else delete_post_thumbnail($id);
@@ -252,13 +259,7 @@ final class Profiles {
             $out.='<div class="tutor-rating"><span class="star" aria-hidden="true">★</span> <strong>'.esc_html(number_format((float)$rating['average'],1,',','')).'</strong><span class="mv-card-votes"> из 5 · Оценок: '.(int)$rating['votes'].'</span></div>';
         } else $out.='<div class="tutor-rating">Пока без оценок</div>';
         $out.='</div></div><div class="mv-card-details">';
-        if ($data['native']==='1') $out.='<div class="mv-card-tags"><span class="mv-chip mv-native-chip">Носитель языка</span></div>';
-        $levels=array_intersect(LanguageProfiles::LEVELS,$data['levels']);
-        if ($levels) {
-            $out.='<div class="mv-card-levels"><span class="mv-card-label">Уровни</span><div class="mv-card-tags">';
-            foreach ($levels as $level) $out.='<span class="mv-chip">'.esc_html($level).'</span>';
-            $out.='</div></div>';
-        }
+        $out.=LanguageProfiles::settingsHtml($id,true);
         $goals=array_intersect_key(LanguageProfiles::GOALS,array_flip($data['goals']));
         if ($goals) {
             $out.='<div class="mv-card-tags" aria-label="Цели обучения">';

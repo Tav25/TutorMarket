@@ -226,7 +226,7 @@ final class AdminPanel {
     private static function profileProblems(object $post): array {
         $missing=[];if(trim($post->post_title)==='')$missing[]='Имя';if(trim(wp_strip_all_tags($post->post_content))==='')$missing[]='Описание';
         if((float)Profiles::rate((int)$post->ID)<=0)$missing[]='Ставка';
-        if(class_exists(LanguageProfiles::class)){$terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);if(is_wp_error($terms)||!array_intersect($terms,LanguageProfiles::LANGUAGES))$missing[]='Языки';$values=LanguageProfiles::values((int)$post->ID);if(!$values['levels'])$missing[]='Уровни';if(!$values['goals'])$missing[]='Цели';}
+        if(class_exists(LanguageProfiles::class)){$terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);if(is_wp_error($terms)||!array_intersect($terms,LanguageProfiles::LANGUAGES))$missing[]='Языки';$values=LanguageProfiles::values((int)$post->ID);if(!LanguageProfiles::complete($values))$missing[]='Уровни для каждого языка';if(!$values['goals'])$missing[]='Цели';}
         return $missing;
     }
     private static function profiles(): string {

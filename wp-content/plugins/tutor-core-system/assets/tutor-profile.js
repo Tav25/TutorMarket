@@ -13,6 +13,11 @@
     let uploading=false,saving=false;
     const excluded=new Set(['action','intent','revision','_wpnonce','_wp_http_referer','photo_nonce']);
     function signature(){return JSON.stringify(Array.from(new FormData(form)).filter(([key])=>!excluded.has(key)));}
+    function syncLanguages(){
+        const selected=new Set(Array.from(form.querySelectorAll('[name="subjects[]"]:checked')).map(node=>node.value));
+        form.querySelectorAll('[data-language-settings]').forEach(group=>{group.hidden=!selected.has(group.dataset.languageSettings);group.disabled=group.hidden;});
+    }
+    syncLanguages();
     let baseline=signature();
     function changed(){
         const dirty=signature()!==baseline;
@@ -31,7 +36,8 @@
         let first;
         Object.entries(errors).forEach(([key,message])=>{
             const input=form.elements.namedItem(['subjects','levels','goals'].includes(key)?key+'[]':key);
-            const field=input instanceof RadioNodeList?input[0]:input;
+            let field=input instanceof RadioNodeList?input[0]:input;
+            if(key.startsWith('language_settings.'))field=Array.from(form.querySelectorAll('[data-language-settings]')).find(group=>'language_settings.'+group.dataset.languageSettings===key)?.querySelector('input');
             const node=Array.from(form.querySelectorAll('[data-error]')).find(el=>el.dataset.error===key);
             if(node)node.textContent=message;
             if(field){field.setAttribute('aria-invalid','true');if(field.type!=='hidden')first??=field;}
@@ -70,7 +76,9 @@
     });
     remove.addEventListener('click',()=>{paintPhoto('',0);status.textContent='Фото убрано из редактируемой анкеты. Сохраните изменения.';status.dataset.kind='success';});
     form.addEventListener('input',event=>{
-        const key=event.target.name.replace(/\[\]$/,'');
+        if(event.target.name==='subjects[]')syncLanguages();
+        const language=event.target.closest('[data-language-settings]');
+        const key=language?'language_settings.'+language.dataset.languageSettings:event.target.name.replace(/\[\]$/,'');
         const node=Array.from(form.querySelectorAll('[data-error]')).find(el=>el.dataset.error===key);
         if(node)node.textContent='';
         event.target.removeAttribute('aria-invalid');changed();
@@ -86,7 +94,10 @@
                 if(!field.checkValidity())errors[field.name]=field.validationMessage;
             }
             if(!form.querySelector('[name="subjects[]"]:checked'))errors.subjects='Выберите хотя бы один язык.';
-            for(const key of ['levels','goals'])if(!form.querySelector('[name="'+key+'[]"]:checked'))errors[key]='Выберите хотя бы одно значение.';
+            if(!form.querySelector('[name="goals[]"]:checked'))errors.goals='Выберите хотя бы одну цель обучения.';
+            form.querySelectorAll('[data-language-settings]:not([disabled])').forEach(group=>{
+                if(!group.querySelector('.mv-language-levels input:checked'))errors['language_settings.'+group.dataset.languageSettings]='Выберите хотя бы один уровень для этого языка.';
+            });
         }
         if(Object.keys(errors).length){showErrors(errors);status.dataset.kind='error';status.textContent='Исправьте отмеченные поля.';return;}
         const payload=new FormData(form);payload.set('intent',intent);
@@ -120,11 +131,14 @@
         if(education){body.append(make('h3','Образование'));body.append(make('p',education,'tcs-preview-text'));}
         const experience=form.elements.namedItem('experience').value;
         if(experience!==''){body.append(make('h3','Опыт преподавания'));body.append(make('p',experience==='0'?'Менее года':experience+' полных лет'));}
-        const levels=Array.from(form.querySelectorAll('[name="levels[]"]:checked')).map(x=>x.value);
+        form.querySelectorAll('[data-language-settings]:not([disabled])').forEach(group=>{
+            body.append(make('h3',group.querySelector('legend').textContent));
+            const levels=Array.from(group.querySelectorAll('.mv-language-levels input:checked')).map(input=>input.value);
+            body.append(make('p','Уровни: '+(levels.join(' · ')||'Пока не выбраны')));
+            if(group.querySelector('.mv-native input').checked)body.append(make('p','Носитель языка'));
+        });
         const goals=Array.from(form.querySelectorAll('[name="goals[]"]:checked')).map(x=>x.closest('label').textContent.trim());
-        if(levels.length)body.append(make('p','Уровни: '+levels.join(' · ')));
         if(goals.length)body.append(make('p','Цели: '+goals.join(', ')));
-        if(form.elements.namedItem('native').checked)body.append(make('p','Носитель языка'));
         const certificates=form.elements.namedItem('certificates').value;
         if(certificates){body.append(make('h3','Сертификаты'));body.append(make('p',certificates,'tcs-preview-text'));}
         for(const key of ['certificate_url','video']){

@@ -24,11 +24,29 @@ final class LanguageProfiles {
         foreach (self::FIELDS as $key) $data[$key]=$profile?get_post_meta($profile,'_mv_'.$key,true):'';
         foreach (['levels','goals'] as $key) $data[$key]=is_array($data[$key])?$data[$key]:[];
         $data['native']=$data['native']==='1'?'1':'0';
+        $subjects=$profile?wp_get_object_terms($profile,'tutor_subject',['fields'=>'ids']):[];
+        return self::withSettings($data,is_wp_error($subjects)?[]:array_map('intval',$subjects),$profile?get_post_meta($profile,'_mv_language_settings',true):null);
+    }
+    /** Legacy common levels are used only until a profile saves explicit language settings. */
+    public static function withSettings(array $data,array $subjects,mixed $stored=null): array {
+        $legacy=!is_array($stored);$settings=[];
+        foreach (self::terms() as $term) {
+            $id=(int)$term->term_id;if(!in_array($id,$subjects,true))continue;
+            $entry=$legacy?['levels'=>$data['levels']??[],'native'=>count($subjects)===1?($data['native']??'0'):'0']:($stored[$id]??[]);
+            if(!is_array($entry))$entry=[];
+            $levels=is_array($entry['levels']??null)?$entry['levels']:[];
+            $settings[$id]=['levels'=>array_values(array_intersect(self::LEVELS,array_filter($levels,'is_string'))),'native'=>($entry['native']??'0')==='1'?'1':'0'];
+        }
+        $data['legacy_native']=$legacy && ($data['native']??'0')==='1' && count($subjects)>1;
+        $data['language_settings']=$settings;
+        $data['levels']=array_values(array_filter(self::LEVELS,static fn($level)=>(bool)array_filter($settings,static fn($entry)=>in_array($level,$entry['levels'],true))));
+        $data['native']=array_filter($settings,static fn($entry)=>$entry['native']==='1')?'1':'0';
         return $data;
     }
-    public static function validate(array $raw,bool $submit): array {
+    public static function validate(array $raw,bool $submit,array $subjects=[]): array {
         $data=[];$errors=[];
-        foreach (['levels'=>self::LEVELS,'goals'=>array_keys(self::GOALS)] as $key=>$allowed) {
+        $perLanguage=array_key_exists('language_settings',$raw);
+        foreach (($perLanguage?['goals'=>array_keys(self::GOALS)]:['levels'=>self::LEVELS,'goals'=>array_keys(self::GOALS)]) as $key=>$allowed) {
             $value=$raw[$key]??[];
             if (!is_array($value) || count($value)>count($allowed) || count(array_filter($value,'is_string'))!==count($value) || array_diff($value,$allowed)) {
                 $errors[$key]='Выберите значения из списка.';$value=[];
@@ -36,8 +54,27 @@ final class LanguageProfiles {
             $data[$key]=array_values(array_unique(array_filter($value,static fn($v)=>is_string($v)&&in_array($v,$allowed,true))));
             if ($submit && !$data[$key]) $errors[$key]=$key==='levels'?'Выберите хотя бы один уровень.':'Выберите хотя бы одну цель обучения.';
         }
-        $data['native']=(string)($raw['native']??'0');
-        if (!in_array($data['native'],['0','1'],true)) $errors['native']='Выберите корректное значение.';
+        if ($perLanguage) {
+            $settings=$raw['language_settings'];
+            if (!is_array($settings) || count($settings)>count(self::LANGUAGES)) {$errors['language_settings']='Выберите уровни для каждого выбранного языка.';$settings=[];}
+            $normalized=[];
+            foreach ($settings as $id=>$entry) {
+                if (!ctype_digit((string)$id) || !in_array((int)$id,$subjects,true) || !is_array($entry)) {$errors['language_settings']='Параметры можно задавать только для выбранных языков.';continue;}
+                $levels=$entry['levels']??[];$native=$entry['native']??'0';$key='language_settings.'.(int)$id;
+                if (!is_array($levels) || count($levels)>6 || count(array_filter($levels,'is_string'))!==count($levels) || array_diff($levels,self::LEVELS)) {$errors[$key]='Выберите уровни A1–C2 из списка.';$levels=[];}
+                if (!is_string($native) || !in_array($native,['0','1'],true)) {$errors[$key]='Проверьте отметку носителя языка.';$native='0';}
+                $normalized[(int)$id]=['levels'=>array_values(array_intersect(self::LEVELS,$levels)),'native'=>$native];
+            }
+            foreach ($subjects as $id) {
+                $normalized[$id]??=['levels'=>[],'native'=>'0'];
+                if ($submit && !$normalized[$id]['levels']) $errors['language_settings.'.$id]='Выберите хотя бы один уровень для этого языка.';
+            }
+            $data=self::withSettings($data,$subjects,$normalized);
+        } else {
+            $data['native']=is_scalar($raw['native']??'0')?(string)($raw['native']??'0'):'';
+            if (!in_array($data['native'],['0','1'],true)) $errors['native']='Выберите корректное значение.';
+            $data=self::withSettings($data,$subjects);
+        }
         $data['certificates']=sanitize_textarea_field((string)($raw['certificates']??''));
         if (preg_match_all('/./us',$data['certificates'])>1500) $errors['certificates']='Описание сертификатов — до 1500 символов.';
         foreach (['certificate_url','video'] as $key) {
@@ -67,13 +104,20 @@ final class LanguageProfiles {
         return null;
     }
     public static function editor(array $data,string $basics=''): string {
-        $out='<section class="tcs-editor-card"><h3>Языки, уровни и стоимость</h3>'.$basics.'<p class="tcs-help">Отметьте уровни учеников и задачи, с которыми вы помогаете.</p>';
-        foreach (['levels'=>array_combine(self::LEVELS,self::LEVELS),'goals'=>self::GOALS] as $key=>$options) {
-            $out.='<fieldset data-field="'.$key.'"><legend>'.($key==='levels'?'Уровни учеников':'Цели обучения').'</legend><div class="tcs-subject-options">';
+        $out='<section class="tcs-editor-card"><h3>Языки, уровни и стоимость</h3>'.$basics.'<input type="hidden" name="language_settings_present" value="1"><p class="tcs-help">Для каждого выбранного языка отметьте уровни, которые вы преподаёте, и носительство.</p><p class="tcs-field-error" data-error="language_settings" role="alert"></p>';
+        if(!empty($data['legacy_native']))$out.='<p class="tcs-notice">Раньше носительство указывалось для всей анкеты. Отметьте ниже, для какого именно языка вы носитель.</p>';
+        foreach(self::terms() as $term) {
+            $id=(int)$term->term_id;$selected=in_array($id,$data['subjects'],true);$entry=$data['language_settings'][$id]??['levels'=>[],'native'=>'0'];
+            $out.='<fieldset class="mv-language-editor" data-language-settings="'.$id.'" data-field="language_settings.'.$id.'" '.(!$selected?'hidden disabled':'').'><legend>'.esc_html($term->name).'</legend><p class="tcs-help">Уровни обучения</p><div class="mv-language-levels">';
+            foreach(self::LEVELS as $level)$out.='<label><input type="checkbox" name="language_settings['.$id.'][levels][]" value="'.$level.'" '.checked(in_array($level,$entry['levels'],true),true,false).'><span>'.$level.'</span></label>';
+            $out.='</div><label class="mv-native"><input type="checkbox" name="language_settings['.$id.'][native]" value="1" '.checked($entry['native'],'1',false).'> Я носитель этого языка</label><p class="tcs-field-error" data-error="language_settings.'.$id.'" role="alert"></p></fieldset>';
+        }
+        foreach (['goals'=>self::GOALS] as $key=>$options) {
+            $out.='<fieldset data-field="'.$key.'"><legend>Цели обучения</legend><div class="tcs-subject-options">';
             foreach ($options as $value=>$label) $out.='<label><input type="checkbox" name="'.$key.'[]" value="'.esc_attr($value).'" '.checked(in_array($value,$data[$key],true),true,false).'><span>'.esc_html($label).'</span></label>';
             $out.='</div><p class="tcs-field-error" data-error="'.$key.'" role="alert"></p></fieldset>';
         }
-        $out.='<label class="mv-native"><input type="checkbox" name="native" value="1" '.checked($data['native'],'1',false).'> Я носитель одного из выбранных языков</label><p class="tcs-field-error" data-error="native" role="alert"></p></section>';
+        $out.='</section>';
         $out.='<section class="tcs-editor-card"><h3>Сертификаты и видеовизитка</h3>';
         foreach (['certificates'=>['Сертификаты и квалификация','textarea'],'certificate_url'=>['Ссылка на сертификат — необязательно','url'],'video'=>['Видео YouTube или TikTok — необязательно','url']] as $key=>[$label,$type]) {
             $out.='<div class="tcs-field" data-field="'.$key.'"><label for="tcs-'.$key.'">'.$label.'</label>';
@@ -84,10 +128,7 @@ final class LanguageProfiles {
     }
     public static function details(int $profile,bool $full=false): string {
         $d=self::values($profile);$out='<div class="mv-profile-details">';
-        $names=wp_get_object_terms($profile,'tutor_subject',['fields'=>'names']);
-        if (!is_wp_error($names)) foreach ($names as $name) if (in_array($name,self::LANGUAGES,true)) $out.='<span class="mv-chip">'.esc_html($name).'</span>';
-        if ($d['native']==='1') $out.='<span class="mv-chip mv-native-chip">Носитель языка</span>';
-        if ($d['levels']) $out.='<p><strong>Уровни:</strong> '.esc_html(implode(' · ',$d['levels'])).'</p>';
+        $out.=self::settingsHtml($profile);
         if ($d['goals']) $out.='<p><strong>Помогу с целью:</strong> '.esc_html(implode(', ',array_intersect_key(self::GOALS,array_flip($d['goals'])))).'</p>';
         if ($full) {
             if ($d['certificates']!=='' || $d['certificate_url']!=='') {
@@ -104,6 +145,31 @@ final class LanguageProfiles {
             }
         }
         return $out.'</div>';
+    }
+    public static function settingsHtml(int $profile,bool $compact=false): string {
+        $data=self::values($profile);$out='';
+        foreach(self::terms() as $term) {
+            $entry=$data['language_settings'][(int)$term->term_id]??null;if(!$entry)continue;
+            $out.='<div class="mv-language-summary">';
+            if(!$compact || count($data['language_settings'])>1)$out.='<strong class="mv-language-name">'.esc_html($term->name).'</strong>';
+            $out.='<div class="mv-card-levels"><span class="mv-card-label">Уровни</span><div class="mv-card-tags">';
+            foreach($entry['levels'] as $level)$out.='<span class="mv-chip">'.esc_html($level).'</span>';
+            if($entry['native']==='1')$out.='<span class="mv-chip mv-native-chip">Носитель языка</span>';
+            $out.='</div></div></div>';
+        }
+        return $out;
+    }
+    public static function complete(array $data): bool {
+        return !empty($data['language_settings']) && !array_filter($data['language_settings'],static fn($entry)=>!$entry['levels']);
+    }
+    public static function matchesLanguage(int $profile,int $language,string $level='',bool $native=false): bool {
+        foreach(self::values($profile)['language_settings'] as $id=>$entry) {
+            if($language && $language!==(int)$id)continue;
+            if($level!=='' && !in_array($level,$entry['levels'],true))continue;
+            if($native && $entry['native']!=='1')continue;
+            return true;
+        }
+        return false;
     }
     public static function demo(int $index): array {
         $specs=[
@@ -204,8 +270,11 @@ final class LanguageProfiles {
             'tax_query'=>[['taxonomy'=>'tutor_subject','field'=>'term_id','terms'=>$selected? (in_array($selected,$ids,true)?[$selected]:[0]):($ids?:[0])]]];
         $meta=[];
         foreach (['min_price'=>'>=','max_price'=>'<='] as $key=>$op) if ($f[$key]!=='') $meta[]=['key'=>'_mv_rate_cents','value'=>Wallet::cents($f[$key]),'compare'=>$op,'type'=>'NUMERIC'];
-        foreach (['level'=>'levels','goal'=>'goals'] as $key=>$field) if ($f[$key]!=='') $meta[]=['key'=>'_mv_'.$field,'value'=>'"'.$f[$key].'"','compare'=>'LIKE'];
-        if ($f['native']==='1') $meta[]=['key'=>'_mv_native','value'=>'1'];
+        if ($f['goal']!=='') $meta[]=['key'=>'_mv_goals','value'=>'"'.$f['goal'].'"','compare'=>'LIKE'];
+        if ($f['level']!=='' || $f['native']==='1') {
+            $candidates=get_posts(['post_type'=>'tutor_profile','post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','tax_query'=>$args['tax_query']]);
+            $args['post__in']=array_values(array_filter(array_map('intval',$candidates),static fn($id)=>self::matchesLanguage($id,$selected,$f['level'],$f['native']==='1')))?:[0];
+        }
         if ($meta) $args['meta_query']=array_merge(['relation'=>'AND'],$meta);
         if ($f['rating']!=='') {
             global $wpdb;$b=Database::table('bookings');
