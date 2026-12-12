@@ -1,0 +1,47 @@
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert');
+(async()=>{
+    if(!process.env.MV_REGISTRATION_FIXTURE)throw Error('Use an explicitly prepared disposable local registration fixture.');
+    const f=JSON.parse(fs.readFileSync(process.env.MV_REGISTRATION_FIXTURE)),base=f.baseURL.replace(/\/$/,'');
+    const browser=await chromium.launch({headless:true,executablePath:process.env.MV_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+    const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(base+'/register/');const form=page.locator('#tcs-register-form');await form.waitFor();
+    assert.equal(await form.locator('[name=password]').getAttribute('minlength'),'6');assert.equal(await form.locator('[name=password]').getAttribute('maxlength'),'12');
+    assert.equal(await form.locator('[data-tutor-telegram]').isVisible(),false);assert(await form.locator('[name=telegram_nick]').isDisabled());
+    await form.locator('[name=role]').selectOption('tutor');assert(await form.locator('[data-tutor-telegram]').isVisible());assert(await form.locator('[name=telegram_nick]').isEnabled());
+    await form.locator('[name=role]').selectOption('student');assert.equal(await form.locator('[data-tutor-telegram]').isVisible(),false);
+    console.log('PASS browser: password hint and Telegram visibility follow selected role');
+    async function submit(values){
+        const hidden=await form.locator('input[type=hidden]').evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.name,n.value])));
+        const response=await context.request.post(await form.getAttribute('action'),{form:{...hidden,...values},maxRedirects:0});
+        assert.equal(response.status(),302);const location=response.headers().location;
+        assert(!location.includes(values.email||'@')&&!location.includes(values.password));await page.goto(location);return location;
+    }
+    await submit({login:f.existingLogin,email:'bad@@example.invalid',password:'123456',role:'student',telegram_nick:'bad nickname'});
+    assert((await page.locator('[role=alert]').innerText()).includes('Этот логин уже занят'));
+    assert((await page.locator('#tcs-register-email-error').innerText()).includes('Некорректный формат Email'));
+    assert.equal(await form.locator('[name=login]').inputValue(),f.existingLogin);assert.equal(await form.locator('[name=email]').inputValue(),'bad@@example.invalid');
+    assert.equal(await form.locator('[name=password]').inputValue(),'');assert.equal(await form.locator('[name=role]').inputValue(),'student');
+    console.log('PASS browser: occupied login and invalid email have field errors; non-password input survives redirect');
+    const isolated=await browser.newContext();const other=await isolated.newPage();await other.goto(base+'/register/?tcs_msg=register_error');assert.equal(await other.locator('[name=login]').inputValue(),'');await isolated.close();
+    console.log('PASS browser: error state is private to the submitting browser');
+    await submit({login:f.stamp+'_email',email:f.existingEmail,password:'12345',role:'tutor',telegram_nick:'@'+f.existingNickname});
+    assert((await page.locator('#tcs-register-email-error').innerText()).includes('уже зарегистрирован'));
+    assert((await page.locator('#tcs-register-password-error').innerText()).includes('от 6 до 12'));
+    assert.equal(await form.locator('[name=role]').inputValue(),'tutor');assert(await form.locator('[data-tutor-telegram]').isVisible());
+    await submit({login:f.stamp+'_nick',email:f.stamp+'_nick@example.invalid',password:'123456',role:'tutor',telegram_nick:'@'+f.existingNickname});
+    assert((await page.locator('#tcs-register-telegram_nick-error').innerText()).includes('уже используется'));
+    await submit({login:f.stamp+'_long',email:f.stamp+'_long@example.invalid',password:'1234567890123',role:'student'});
+    assert((await page.locator('#tcs-register-password-error').innerText()).includes('от 6 до 12'));
+    console.log('PASS browser: duplicate email and Telegram and invalid password length return specific errors');
+    await form.locator('[name=login]').fill(f.stamp+'_student');await form.locator('[name=email]').fill(f.stamp+'_student@example.invalid');await form.locator('[name=password]').fill('123456');await form.locator('[name=role]').selectOption('student');
+    await Promise.all([page.waitForURL('**/dashboard/'),form.getByRole('button',{name:'Зарегистрироваться'}).click()]);
+    assert((await page.locator('body').innerText()).includes('Кабинет ученика'));
+    console.log('PASS browser: six-character password registers a student through the actual form');
+    const tutorContext=await browser.newContext(),tutor=await tutorContext.newPage();await tutor.goto(base+'/register/');
+    await tutor.locator('[name=login]').fill(f.stamp+'_tutor');await tutor.locator('[name=email]').fill(f.stamp+'_tutor@example.invalid');await tutor.locator('[name=password]').fill('123456789012');await tutor.locator('[name=role]').selectOption('tutor');await tutor.locator('[name=telegram_nick]').fill('@'+f.stamp);
+    await Promise.all([tutor.waitForURL('**/dashboard/'),tutor.getByRole('button',{name:'Зарегистрироваться'}).click()]);
+    await tutor.goto(base+'/dashboard/?tutor_tab=profile');assert.equal(await tutor.locator('[name=telegram]').inputValue(),'https://t.me/'+f.stamp);
+    console.log('PASS browser: twelve-character password registers a tutor and retains optional Telegram');
+    assert.deepEqual(errors,[]);await browser.close();console.log('ALL REGISTRATION BROWSER CHECKS PASSED');
+})().catch(error=>{console.error(error);process.exit(1)});

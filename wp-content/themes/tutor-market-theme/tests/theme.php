@@ -169,7 +169,7 @@ ob_start();tm_design_tutor_card($cardPost);$homeCard=ob_get_clean();
 check($homeCard===\TutorMarket\Profiles::publicCard($cardPost,null,'h3')&&str_contains($homeCard,'Пока без оценок'),'homepage uses same renderer and honest missing rating state');
 
 $_COOKIE['tcs_csrf']=str_repeat('a',64);
-$register=do_shortcode('[tcs_register]');check(str_contains($register,'name="role"')&&str_contains($register,'maxlength="6"')&&str_contains($register,'value="tcs_register"'),'registration preserves handler and accepted password rule');
+$register=do_shortcode('[tcs_register]');check(str_contains($register,'name="role"')&&str_contains($register,'minlength="6"')&&str_contains($register,'maxlength="12"')&&str_contains($register,'value="tcs_register"'),'registration preserves handler and accepted password rule');
 $preview=sys_get_temp_dir().'/tutormarket-theme-preview';if(!is_dir($preview))mkdir($preview,0777,true);
 function renderPreview($name,$file,$post,$actor=0,$query=[]){$GLOBALS['current']=$post;$GLOBALS['loop_done']=false;$GLOBALS['actor']=$actor;$_GET=$query;ob_start();(static function($__theme_file){require $__theme_file;})(dirname(__DIR__).'/'.$file);$html=(string)ob_get_clean();check(str_contains($html,'<!doctype html>')&&str_contains($html,'<main id="main-content"'),'renders '.$name);file_put_contents($GLOBALS['preview'].'/'.$name.'.html',$html);}
 $GLOBALS['preview']=$preview;
