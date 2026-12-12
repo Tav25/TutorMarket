@@ -20,7 +20,7 @@
                 <a class="text-link" href="<?php echo esc_url(home_url('/register/')); ?>">Регистрация</a>
                 <a class="button button-small" href="<?php echo esc_url(home_url('/login/')); ?>">Войти</a>
             <?php endif; ?>
-            <button type="button" class="nav-toggle" aria-label="Открыть меню" aria-controls="main-navigation" aria-expanded="false"><img src="<?php echo esc_url(get_theme_file_uri('/assets/menu.png')); ?>" width="20" height="20" alt=""></button>
+            <button type="button" class="nav-toggle" aria-label="Открыть меню" aria-controls="main-navigation" aria-expanded="false"><img src="<?php echo esc_url(tm_design_asset('menu.png')); ?>" width="20" height="20" alt=""></button>
         </div>
     </div>
 </header>

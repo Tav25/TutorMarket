@@ -2,6 +2,7 @@
 // Loaded by WORDPRESS_CONFIG_EXTRA in the official WordPress image.
 if (!defined('WP_ENVIRONMENT_TYPE')) define('WP_ENVIRONMENT_TYPE', 'production');
 if (!defined('DISALLOW_FILE_EDIT')) define('DISALLOW_FILE_EDIT', true);
+if (getenv('MARLEVOX_BACKGROUND_CRON') === '1' && !defined('DISABLE_WP_CRON')) define('DISABLE_WP_CRON', true);
 
 // Optional canonical HTTPS address. Do not derive it from an untrusted Host header.
 $marlevoxUrl = getenv('MARLEVOX_SITE_URL');

@@ -73,6 +73,7 @@ function wp_insert_term($title,$tax,$args=[]){if($tax==='tutor_subject'){$id=cou
 function wp_delete_term($id,$tax){$GLOBALS['terms']=array_values(array_filter($GLOBALS['terms'],static fn($t)=>(int)$t->term_id!==$id));return true;}
 function wp_set_post_categories($id,$categories,$append=false){$GLOBALS['categories_by_post'][$id]=$categories;return $categories;}
 function get_terms(...$args){return $GLOBALS['terms'];}
+function get_the_terms($id,$tax){$ids=wp_get_object_terms($id,$tax,['fields'=>'ids']);return array_values(array_filter($GLOBALS['terms'],static fn($term)=>in_array($term->term_id,$ids,true)))?:false;}
 function wp_get_object_terms($id,$tax,$args){$ids=$GLOBALS['profile_terms'][$id]??[2];return ($args['fields']??'')==='ids'?$ids:array_values(array_map(static fn($t)=>$t->name,array_filter($GLOBALS['terms'],static fn($t)=>in_array($t->term_id,$ids,true))));}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
 function esc_attr($s){return esc_html($s);}

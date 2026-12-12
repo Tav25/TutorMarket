@@ -7,21 +7,33 @@ final class DemoData {
     public const OPTION='tcs_demo_dataset_v1';
     public const TAG='tm-demo-v1';
     public const HOURLY_RATES=[10,15,18,16,12,20,14,22,17,19,18,22];
+    public const RATE_MIGRATION_OPTION = 'marlevox_demo_rates_version';
     public static function hooks(): void {
         add_action('wp_ajax_tcs_demo_data',[self::class,'handle']);
         add_action('init',[self::class,'installCoursework'],50);
-        add_action('init',[self::class,'updateCourseworkRates'],70);
+        add_action('init', static function() {
+            if (wp_doing_cron() || AdminPanel::allowed()) {
+                self::updateCourseworkRates();
+            }
+        }, 70);
     }
     /** Upgrade existing demo profiles as well as fresh datasets; keep financial snapshots intact. */
     public static function updateCourseworkRates(): void {
+        $migrationVersion = hash('sha256', implode(',', self::HOURLY_RATES));
+        if (get_option(self::RATE_MIGRATION_OPTION) === $migrationVersion) return;
+
         global $wpdb;
+        $complete = true;
         foreach (self::HOURLY_RATES as $index=>$dollars) {
             $user=get_user_by('login',sprintf('tm_demo_tutor_%02d',$index+1));
             if (!$user || get_user_meta($user->ID,'_tcs_demo_batch',true)!==self::TAG || !Auth::role((int)$user->ID,'tutor')) continue;
             $profile=Profiles::profileId((int)$user->ID);$cents=$dollars*100;$version='affordable-v1:'.$cents;
             if (!$profile || get_post_meta($profile,'_tcs_demo_batch',true)!==self::TAG || get_post_meta($profile,'_mv_demo_rate_version',true)===$version) continue;
             $lock='tcs_profile_'.md5($wpdb->prefix.'|'.$user->ID);
-            if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) continue;
+            if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) {
+                $complete = false;
+                continue;
+            }
             try {
                 clean_post_cache($profile);clean_user_cache((int)$user->ID);
                 if (get_post_meta($profile,'_mv_demo_rate_version',true)===$version) continue;
@@ -38,10 +50,12 @@ final class DemoData {
                     if (get_post_meta($profile,'_mv_demo_rate_version',true)!==$version) throw new \RuntimeException('Не удалось сохранить отметку обновления ставок.');
                 });
             } catch (\Throwable $e) {
+                $complete = false;
                 clean_post_cache($profile);clean_user_cache((int)$user->ID);
                 error_log('MarleVox: обновление учебных ставок будет повторено. '.$e->getMessage());
             } finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
         }
+        if ($complete) update_option(self::RATE_MIGRATION_OPTION, $migrationVersion);
     }
     /** One-time installation for the coursework, on the next administrator visit. */
     public static function installCoursework(): void {
@@ -212,6 +226,7 @@ final class DemoData {
                         if (get_post_meta($id,'_mv_'.$key,true)!==$language[$key]) throw new \RuntimeException('Не удалось заполнить языковые параметры.');
                     }
                     update_post_meta($id,'_mv_adapted','1');
+                    update_post_meta($id, '_mv_demo_rate_version', 'affordable-v1:' . Wallet::cents($row['rate']));
                     if(is_wp_error(wp_set_object_terms($id,[(int)$term['term_id']],'tutor_subject'))) throw new \RuntimeException('Не удалось назначить предмет.');
                 }
                 $events=[];

@@ -3,6 +3,7 @@ namespace TutorMarket;
 defined('ABSPATH') || exit;
 
 final class LanguageProfiles {
+    public const LEGACY_MIGRATION_OPTION = 'marlevox_legacy_profiles_version';
     public const LANGUAGES=['Английский язык','Немецкий язык','Французский язык','Испанский язык','Итальянский язык','Китайский язык','Японский язык','Корейский язык','Русский язык','Белорусский язык'];
     public const LEVELS=['A1','A2','B1','B2','C1','C2'];
     public const GOALS=['conversation'=>'Разговорная практика','travel'=>'Путешествия','work'=>'Работа и бизнес','exams'=>'Подготовка к экзаменам','relocation'=>'Переезд','school'=>'Учёба'];
@@ -19,13 +20,18 @@ final class LanguageProfiles {
         $terms=get_terms(['taxonomy'=>'tutor_subject','hide_empty'=>false,'orderby'=>'name']);
         return is_wp_error($terms)?[]:array_values(array_filter($terms,static fn($term)=>in_array($term->name,self::LANGUAGES,true)));
     }
-    public static function values(int $profile): array {
+    public static function subjectIds(int $profile): array {
+        $terms = $profile ? get_the_terms($profile, 'tutor_subject') : false;
+        return is_array($terms) ? array_map('intval', array_column($terms, 'term_id')) : [];
+    }
+
+    public static function values(int $profile, ?array $subjects = null): array {
         $data=[];
         foreach (self::FIELDS as $key) $data[$key]=$profile?get_post_meta($profile,'_mv_'.$key,true):'';
         foreach (['levels','goals'] as $key) $data[$key]=is_array($data[$key])?$data[$key]:[];
         $data['native']=$data['native']==='1'?'1':'0';
-        $subjects=$profile?wp_get_object_terms($profile,'tutor_subject',['fields'=>'ids']):[];
-        return self::withSettings($data,is_wp_error($subjects)?[]:array_map('intval',$subjects),$profile?get_post_meta($profile,'_mv_language_settings',true):null);
+        $subjects ??= self::subjectIds($profile);
+        return self::withSettings($data,$subjects,$profile?get_post_meta($profile,'_mv_language_settings',true):null);
     }
     /** Legacy common levels are used only until a profile saves explicit language settings. */
     public static function withSettings(array $data,array $subjects,mixed $stored=null): array {
@@ -128,7 +134,7 @@ final class LanguageProfiles {
     }
     public static function details(int $profile,bool $full=false): string {
         $d=self::values($profile);$out='<div class="mv-profile-details">';
-        $out.=self::settingsHtml($profile);
+        $out.=self::settingsHtml($d);
         if ($d['goals']) $out.='<p><strong>Помогу с целью:</strong> '.esc_html(implode(', ',array_intersect_key(self::GOALS,array_flip($d['goals'])))).'</p>';
         if ($full) {
             if ($d['certificates']!=='' || $d['certificate_url']!=='') {
@@ -146,8 +152,12 @@ final class LanguageProfiles {
         }
         return $out.'</div>';
     }
-    public static function settingsHtml(int $profile,bool $compact=false): string {
-        $data=self::values($profile);$out='';
+    public static function names(array $data): array {
+        return array_values(array_intersect_key(array_column(self::terms(), 'name', 'term_id'), $data['language_settings'] ?? []));
+    }
+
+    public static function settingsHtml(array $data,bool $compact=false): string {
+        $out='';
         foreach(self::terms() as $term) {
             $entry=$data['language_settings'][(int)$term->term_id]??null;if(!$entry)continue;
             $out.='<div class="mv-language-summary">';
@@ -163,7 +173,11 @@ final class LanguageProfiles {
         return !empty($data['language_settings']) && !array_filter($data['language_settings'],static fn($entry)=>!$entry['levels']);
     }
     public static function matchesLanguage(int $profile,int $language,string $level='',bool $native=false): bool {
-        foreach(self::values($profile)['language_settings'] as $id=>$entry) {
+        return self::matchesSettings(self::values($profile), $language, $level, $native);
+    }
+
+    public static function matchesSettings(array $data, int $language, string $level = '', bool $native = false): bool {
+        foreach(($data['language_settings'] ?? []) as $id=>$entry) {
             if($language && $language!==(int)$id)continue;
             if($level!=='' && !in_array($level,$entry['levels'],true))continue;
             if($native && $entry['native']!=='1')continue;
@@ -193,7 +207,7 @@ final class LanguageProfiles {
             'levels'=>$levels,'goals'=>$goals,'native'=>$native?'1':'0','certificates'=>'','certificate_url'=>'','video'=>''];
     }
     public static function adaptLegacy(): void {
-        if (!current_user_can('manage_options')) return;
+        if (!current_user_can('manage_options') || get_option(self::LEGACY_MIGRATION_OPTION) === '1') return;
         $posts=get_posts(['post_type'=>'tutor_profile','post_status'=>['publish','draft','pending','private'],'numberposts'=>-1,'orderby'=>'ID','order'=>'ASC']);
         global $wpdb;$complete=true;
         foreach ($posts as $index=>$post) {
@@ -201,7 +215,7 @@ final class LanguageProfiles {
             $data=self::demo($index);$term=term_exists($data['language'],'tutor_subject');
             if (!$term) { $complete=false;continue; }
             $lock='tcs_profile_'.md5($wpdb->prefix.'|'.$post->post_author);
-            if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) { $complete=false;continue; }
+            if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) { $complete=false;continue; }
             try {
                 clean_post_cache((int)$post->ID);
                 if (get_post_meta($post->ID,'_mv_adapted',true)==='1') continue;
@@ -229,8 +243,12 @@ final class LanguageProfiles {
         }
         if ($complete) foreach (['Математика','Физика','Химия','Биология','Информатика','История'] as $name) {
             $term=term_exists($name,'tutor_subject');
-            if ($term) wp_delete_term((int)(is_array($term)?$term['term_id']:$term),'tutor_subject');
+            if ($term) {
+                $deleted = wp_delete_term((int)(is_array($term)?$term['term_id']:$term), 'tutor_subject');
+                if (!$deleted || is_wp_error($deleted)) $complete = false;
+            }
         }
+        if ($complete) update_option(self::LEGACY_MIGRATION_OPTION, '1');
     }
     public static function nickname(string $value): string {
         $value=trim($value);
@@ -271,15 +289,23 @@ final class LanguageProfiles {
         $meta=[];
         foreach (['min_price'=>'>=','max_price'=>'<='] as $key=>$op) if ($f[$key]!=='') $meta[]=['key'=>'_mv_rate_cents','value'=>Wallet::cents($f[$key]),'compare'=>$op,'type'=>'NUMERIC'];
         if ($f['goal']!=='') $meta[]=['key'=>'_mv_goals','value'=>'"'.$f['goal'].'"','compare'=>'LIKE'];
-        if ($f['level']!=='' || $f['native']==='1') {
-            $candidates=get_posts(['post_type'=>'tutor_profile','post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','tax_query'=>$args['tax_query']]);
-            $args['post__in']=array_values(array_filter(array_map('intval',$candidates),static fn($id)=>self::matchesLanguage($id,$selected,$f['level'],$f['native']==='1')))?:[0];
-        }
         if ($meta) $args['meta_query']=array_merge(['relation'=>'AND'],$meta);
         if ($f['rating']!=='') {
             global $wpdb;$b=Database::table('bookings');
             $authors=$wpdb->get_col($wpdb->prepare("SELECT tutor_id FROM $b WHERE booking_status='completed' AND tutor_rating BETWEEN 1 AND 5 GROUP BY tutor_id HAVING AVG(tutor_rating)>=%f",(float)$f['rating']));
             $args['author__in']=array_map('absint',$authors)?:[0];
+        }
+        if ($f['level'] !== '' || $f['native'] === '1') {
+            // Fetch posts with their meta and term caches primed in bulk. An IDs-only query
+            // leaves both caches cold and issues separate SQL for every candidate.
+            $candidateArgs = array_replace($args, ['posts_per_page'=>-1, 'paged'=>1, 'orderby'=>'none']);
+            $matchingIds = [];
+            foreach (get_posts($candidateArgs) as $post) {
+                if (self::matchesLanguage((int)$post->ID, $selected, $f['level'], $f['native'] === '1')) {
+                    $matchingIds[] = (int)$post->ID;
+                }
+            }
+            $args['post__in'] = $matchingIds ?: [0];
         }
         return $args;
     }

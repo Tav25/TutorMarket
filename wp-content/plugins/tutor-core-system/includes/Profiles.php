@@ -49,8 +49,7 @@ final class Profiles {
 
     public static function values(int $user,bool $withDraft=true): array {
         $id=self::profileId($user);$post=$id?get_post($id):null;
-        $subjects=$id?wp_get_object_terms($id,'tutor_subject',['fields'=>'ids']):[];
-        if (is_wp_error($subjects)) $subjects=[];
+        $subjects=LanguageProfiles::subjectIds($id);
         $links=get_user_meta($user,'_tcs_meetings',true);
         if (!is_array($links)) {
             $links=[];$legacy=(string)get_user_meta($user,'_tcs_meeting',true);
@@ -59,7 +58,7 @@ final class Profiles {
         $data=['title'=>$post?->post_title??get_userdata($user)->display_name,'description'=>$post?->post_content??'',
             'rate'=>$id?self::rate($id):'','education'=>$id?(string)get_post_meta($id,'_tcs_education',true):'',
             'experience'=>$id?(string)get_post_meta($id,'_tcs_experience',true):'','photo_id'=>$id?(int)get_post_thumbnail_id($id):0,'subjects'=>array_map('intval',$subjects),'links'=>$links];
-        $data=array_merge($data,LanguageProfiles::values($id));
+        $data=array_merge($data,LanguageProfiles::values($id,$subjects));
         $draft=get_user_meta($user,'_tcs_profile_draft',true);
         if ($withDraft && is_array($draft) && isset($draft['values'])) {
             $data=array_replace($data,$draft['values']);
@@ -249,8 +248,7 @@ final class Profiles {
         $url=esc_url(get_permalink($post));
         $name=esc_html($post->post_title);
         $data=LanguageProfiles::values($id);
-        $names=wp_get_object_terms($id,'tutor_subject',['fields'=>'names']);
-        $languages=is_wp_error($names)?[]:array_intersect(LanguageProfiles::LANGUAGES,$names);
+        $languages=array_intersect(LanguageProfiles::LANGUAGES,LanguageProfiles::names($data));
         $photo=self::photoHtml($id,'tm-avatar-photo');
         $initial=preg_match('/[\p{L}\p{N}]/u',$post->post_title,$match)?$match[0]:'T';
         $out='<article class="tutor-card mv-tutor-card"><div class="tutor-card-top"><div class="tutor-avatar" aria-hidden="true">'.($photo?:esc_html($initial)).'</div><div class="mv-card-identity"><'.$heading.' class="mv-card-name"><a href="'.$url.'">'.$name.'</a></'.$heading.'>';
@@ -259,7 +257,7 @@ final class Profiles {
             $out.='<div class="tutor-rating"><span class="star" aria-hidden="true">★</span> <strong>'.esc_html(number_format((float)$rating['average'],1,',','')).'</strong><span class="mv-card-votes"> из 5 · Оценок: '.(int)$rating['votes'].'</span></div>';
         } else $out.='<div class="tutor-rating">Пока без оценок</div>';
         $out.='</div></div><div class="mv-card-details">';
-        $out.=LanguageProfiles::settingsHtml($id,true);
+        $out.=LanguageProfiles::settingsHtml($data,true);
         $goals=array_intersect_key(LanguageProfiles::GOALS,array_flip($data['goals']));
         if ($goals) {
             $out.='<div class="mv-card-tags" aria-label="Цели обучения">';

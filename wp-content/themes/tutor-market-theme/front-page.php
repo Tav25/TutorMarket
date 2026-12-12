@@ -29,7 +29,10 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
         <div class="section-heading"><div><p class="eyebrow">Выберите преподавателя</p><h2>С кем будем учиться?</h2><p>Познакомьтесь с преподавателями и выберите своего собеседника.</p></div><a href="<?php echo esc_url(home_url('/tutors/')); ?>">Все репетиторы <span aria-hidden="true">→</span></a></div>
         <div class="tutor-grid">
             <?php $tutors=new WP_Query(['post_type'=>'tutor_profile','post_status'=>'publish','posts_per_page'=>3,'orderby'=>'date','order'=>'DESC','no_found_rows'=>true,'tax_query'=>[['taxonomy'=>'tutor_subject','field'=>'term_id','terms'=>array_map(static fn($term)=>(int)$term->term_id,$subjects)?:[0]]]]);
-            if ($tutors->posts): foreach ($tutors->posts as $tutor) tm_design_tutor_card($tutor); else: ?>
+            if ($tutors->posts):
+                $ratings = \TutorMarket\Ratings::summaries(array_map('intval', array_column($tutors->posts, 'post_author')));
+                foreach ($tutors->posts as $tutor) tm_design_tutor_card($tutor, $ratings);
+            else: ?>
             <div class="empty-state"><h3>Здесь появятся преподаватели</h3><p>Анкеты становятся доступны после модерации. Если вы репетитор, расскажите о себе и языке, который преподаёте.</p><a class="button button-secondary" href="<?php echo esc_url(home_url('/register/')); ?>">Создать анкету</a></div>
             <?php endif; ?>
         </div>

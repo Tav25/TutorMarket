@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if [ "${1:-}" = 'apache2-foreground' ]; then
+if [ "${1:-}" = 'apache2-marlevox' ] || [ "${1:-}" = 'apache2-foreground' ]; then
     # Only the two Git-managed directories are replaced. Uploads and other plugins stay intact.
     source_root=/usr/src/wordpress/wp-content
     web_root=/var/www/html/wp-content
@@ -16,4 +16,7 @@ if [ "${1:-}" = 'apache2-foreground' ]; then
 fi
 
 # Retain the official image's database configuration, initial core copy and Apache setup.
+if [ "${1:-}" = 'apache2-marlevox' ]; then
+    export MARLEVOX_BACKGROUND_CRON=1
+fi
 exec docker-entrypoint.sh "$@"

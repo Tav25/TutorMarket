@@ -1,4 +1,4 @@
-<?php defined('ABSPATH') || exit; get_header(); while (have_posts()): the_post();$current=get_post();$terms=wp_get_object_terms($current->ID,'tutor_subject',['fields'=>'names']); ?>
+<?php defined('ABSPATH') || exit; get_header(); while (have_posts()): the_post();$current=get_post(); ?>
 <header class="container page-heading"><nav class="breadcrumb" aria-label="Хлебные крошки"><a href="<?php echo esc_url(home_url('/tutors/')); ?>">Репетиторы</a> <span aria-hidden="true">/</span> <?php the_title(); ?></nav></header>
 <div class="container page-body profile-layout">
     <article class="profile-panel">

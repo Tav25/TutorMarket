@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.9.5';
+const TM_DESIGN_VERSION='0.9.6';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 require_once __DIR__.'/inc/public-branding.php';
@@ -37,10 +37,13 @@ function tm_design_cabinet_url(): string {
     return home_url('/dashboard/');
 }
 function tm_design_mark(): string {
-    return '<img class="brand-mark" src="'.esc_url(get_theme_file_uri('/assets/marlevox-mark.png')).'" width="40" height="40" alt="" decoding="async">';
+    return '<img class="brand-mark" src="'.esc_url(tm_design_asset('marlevox-mark.png')).'" width="40" height="40" alt="" decoding="async">';
+}
+function tm_design_asset(string $file): string {
+    return add_query_arg('ver', TM_DESIGN_VERSION, get_theme_file_uri('/assets/'.$file));
 }
 function tm_design_hero_art(): void {
-    echo '<img class="hero-illustration" src="'.esc_url(get_theme_file_uri('/assets/marlevox-hero.png')).'" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">';
+    echo '<img class="hero-illustration" src="'.esc_url(tm_design_asset('marlevox-hero.png')).'" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">';
 }
 function tm_design_initial(string $name): string {
     return preg_match('/[\p{L}\p{N}]/u',$name,$matches)?$matches[0]:'T';
@@ -51,8 +54,8 @@ function tm_design_rating(int $tutor): string {
     if (empty($ratings[$tutor]['votes'])) return '<div class="tutor-rating">Пока без оценок</div>';
     return '<div class="tutor-rating"><span class="star" aria-hidden="true">★</span> '.esc_html(number_format($ratings[$tutor]['average'],1,',','')).' из 5 · Оценок: '.(int)$ratings[$tutor]['votes'].'</div>';
 }
-function tm_design_tutor_card(\WP_Post $post): void {
-    $ratings=\TutorMarket\Ratings::summaries([(int)$post->post_author]);
+function tm_design_tutor_card(\WP_Post $post, ?array $ratings = null): void {
+    $ratings ??= \TutorMarket\Ratings::summaries([(int)$post->post_author]);
     echo \TutorMarket\Profiles::publicCard($post,$ratings[(int)$post->post_author]??null,'h3');
 }
 function tm_design_reading_minutes(string $content): int {
@@ -61,7 +64,7 @@ function tm_design_reading_minutes(string $content): int {
 }
 function tm_design_cover(string $variant='lavender'): void {
     $variant=in_array($variant,['lavender','peach','mint'],true)?$variant:'lavender';
-    echo '<img src="'.esc_url(get_theme_file_uri('/assets/cover-'.$variant.'.png')).'" width="1280" height="720" alt="" loading="lazy" decoding="async">';
+    echo '<img src="'.esc_url(tm_design_asset('cover-'.$variant.'.png')).'" width="1280" height="720" alt="" loading="lazy" decoding="async">';
 }
 function tm_design_article_card(\WP_Post $post): void {
     $variant=(string)get_post_meta($post->ID,'_tm_cover',true);

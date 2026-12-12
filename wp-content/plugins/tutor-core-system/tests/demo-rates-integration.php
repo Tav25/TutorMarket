@@ -6,6 +6,7 @@ if(wp_get_environment_type()!=='local')exit(2);
 use TutorMarket\DemoData;use TutorMarket\Profiles;use TutorMarket\Finance;use TutorMarket\Database;
 function rate_check(bool $ok,string $label): void {if(!$ok)throw new RuntimeException('FAIL: '.$label);echo 'PASS: '.$label."\n";}
 function financial_snapshot(): string {global $wpdb;$rows=[];foreach(['bookings','packages','wallets','wallet_transactions','slots','requests']as$table)$rows[$table]=$wpdb->get_results('SELECT * FROM '.Database::table($table).' ORDER BY 1',ARRAY_A);return hash('sha256',serialize($rows));}
+$migrationVersion=get_option(DemoData::RATE_MIGRATION_OPTION);
 $saved=[];$ordinary=0;$actor=get_current_user_id();
 try {
     $plan=DemoData::plan('2026-12-11 12:00:00');
@@ -20,7 +21,7 @@ try {
     }
     $first=(int)array_key_first($saved);$firstUser=$saved[$first]['user'];$oldRevision=Profiles::revision($firstUser);
     $ordinary=wp_insert_post(['post_type'=>'tutor_profile','post_status'=>'draft','post_author'=>1,'post_title'=>'Елена Соколова']);update_post_meta($ordinary,'_mv_rate_cents',9900);
-    $before=financial_snapshot();wp_set_current_user(0);DemoData::updateCourseworkRates();
+    $before=financial_snapshot();delete_option(DemoData::RATE_MIGRATION_OPTION);wp_set_current_user(0);DemoData::updateCourseworkRates();
     foreach(array_keys($saved)as$index=>$profile){
         $cents=DemoData::HOURLY_RATES[$index]*100;$user=$saved[$profile]['user'];$draft=get_user_meta($user,'_tcs_profile_draft',true);
         rate_check(Profiles::rate($profile)===number_format($cents/100,2,'.','')&&Finance::rate($user)===$cents,'profile and new booking rate agree for tutor '.($index+1));
@@ -36,5 +37,6 @@ try {
     rate_check((int)get_post_meta($first,'_mv_rate_cents',true)===1200,'later intentional rate edits survive repeat visits');
 } finally {
     foreach($saved as$profile=>$data){update_post_meta($profile,'_mv_rate_cents',$data['rate']);if($data['version']!=='')update_post_meta($profile,'_mv_demo_rate_version',$data['version']);else delete_post_meta($profile,'_mv_demo_rate_version');if($data['draft']!=='')update_user_meta($data['user'],'_tcs_profile_draft',$data['draft']);else delete_user_meta($data['user'],'_tcs_profile_draft');}
+    if($migrationVersion===false)delete_option(DemoData::RATE_MIGRATION_OPTION);else update_option(DemoData::RATE_MIGRATION_OPTION,$migrationVersion);
     if($ordinary)wp_delete_post($ordinary,true);wp_set_current_user($actor);
 }
