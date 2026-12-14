@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.9.7';
+const TM_DESIGN_VERSION='0.9.8';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 require_once __DIR__.'/inc/public-branding.php';

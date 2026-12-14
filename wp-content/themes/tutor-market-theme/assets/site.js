@@ -59,7 +59,7 @@
         submit.disabled = true;
         notice.textContent = '';
         try {
-            const response = await fetch(login.action, {method: 'POST', body: data, mode: 'same-origin'});
+            const response = await fetch(login.getAttribute('action'), {method: 'POST', body: data, mode: 'same-origin'});
             const result = await response.json();
             if (typeof result.data !== 'string') throw new Error();
             if (result.success) {
