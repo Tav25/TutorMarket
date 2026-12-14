@@ -1,7 +1,7 @@
 /*
 Theme Name: MarleVox
 Description: Языковая платформа MarleVox с растровыми иллюстрациями и фиолетовым акцентом.
-Version: 0.9.6
+Version: 0.9.7
 Requires at least: 6.6
 Requires PHP: 8.3
 Text Domain: tutor-market-theme
@@ -105,3 +105,9 @@ Text Domain: tutor-market-theme
 .mv-language-summary .mv-card-tags{display:flex;gap:6px;flex-wrap:wrap}
 .mv-language-summary .mv-chip{margin:0}
 .mv-profile-details .mv-card-levels{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+
+.tm-password{position:relative;display:block;margin-top:8px}
+.tm-auth .tm-password input{width:100%;padding-right:48px}
+.tm-auth form .tm-password button{position:absolute;inset:2px 2px 2px auto;width:42px;min-height:0;margin:0;padding:0;background:transparent;color:var(--purple)}
+.tm-auth form .tm-password button:hover{background:#f4f1ff}
+[data-login-notice]:not(:empty){color:#a13755;margin-bottom:16px}

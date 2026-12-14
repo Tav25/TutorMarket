@@ -82,10 +82,14 @@ final class Auth {
         wp_safe_redirect($url); exit;
     }
 
-    private static function notice(): string {
+    private static function message(string $key): string {
         $messages=['invalid'=>'Проверьте введённые данные.','register_error'=>'Не удалось зарегистрироваться. Проверьте поля и повторите попытку.','login_failed'=>'Неверные данные для входа.','suspended'=>'Аккаунт приостановлен администратором маркетплейса.','exists'=>'Этот логин, email или ник Telegram уже используется.','limited'=>'Слишком много попыток. Попробуйте позже.'];
+        return $messages[$key]??'';
+    }
+
+    private static function notice(): string {
         $key=isset($_GET['tcs_msg']) && is_string($_GET['tcs_msg'])?sanitize_key($_GET['tcs_msg']):'';
-        return isset($messages[$key])?'<p role="status">'.esc_html($messages[$key]).'</p>':'';
+        return self::message($key)!==''?'<p role="status">'.esc_html(self::message($key)).'</p>':'';
     }
 
     private static function limit(string $action,int $max=10): bool {
@@ -98,14 +102,19 @@ final class Auth {
 
     public static function loginForm(): string {
         if (is_user_logged_in()) return '<p><a href="'.esc_url(home_url(self::destination(get_current_user_id()))).'">Личный кабинет</a></p>';
-        return self::notice().'<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('login').
-            '<p><label>Email или логин <input name="login" required autocomplete="username"></label></p><p><label>Пароль <input type="password" name="password" required autocomplete="current-password"></label></p><button>Войти</button></form><p><a href="'.esc_url(wp_lostpassword_url()).'">Забыли пароль?</a> | <a href="'.esc_url(home_url('/register/')).'">Регистрация</a></p>';
+        $login='';
+        if (($_GET['tcs_msg']??'')==='login_failed' && ($key=self::formStateKey('login'))!=='') {
+            $login=(string)get_transient($key);
+            delete_transient($key);
+        }
+        return '<div data-login-notice role="alert">'.self::notice().'</div><form id="tcs-login-form" method="post" action="'.esc_url(admin_url('admin-post.php')).'">'.self::fields('login').
+            '<p><label>Email или логин <input name="login" required autocomplete="username" value="'.esc_attr($login).'"></label></p><p><label>Пароль <input type="password" name="password" required autocomplete="current-password"></label></p><button type="submit">Войти</button></form><p><a href="'.esc_url(wp_lostpassword_url()).'">Забыли пароль?</a> | <a href="'.esc_url(home_url('/register/')).'">Регистрация</a></p>';
     }
 
     public static function registerForm(): string {
         if (is_user_logged_in()) return '<p>Вы уже авторизованы.</p>';
         $state=[];
-        if (($_GET['tcs_msg']??'')==='register_error' && ($key=self::registerStateKey())!=='') {
+        if (($_GET['tcs_msg']??'')==='register_error' && ($key=self::formStateKey('registration'))!=='') {
             $state=get_transient($key);delete_transient($key);
         }
         $values=array_replace(['login'=>'','email'=>'','role'=>'student','telegram_nick'=>''],is_array($state)?($state['values']??[]):[]);
@@ -128,14 +137,14 @@ final class Auth {
             .'<script>'.file_get_contents(dirname(__DIR__).'/assets/register.js').'</script>';
     }
 
-    private static function registerStateKey(): string {
+    private static function formStateKey(string $form): string {
         $cookie=(string)($_COOKIE['tcs_csrf']??'');
-        return preg_match('/^[a-f0-9]{64}$/D',$cookie)?'tcs_registration_'.hash_hmac('sha256',$cookie,wp_salt('nonce')):'';
+        return preg_match('/^[a-f0-9]{64}$/D',$cookie)?'tcs_'.$form.'_'.hash_hmac('sha256',$cookie,wp_salt('nonce')):'';
     }
 
     /** Preserve only non-password input, privately tied to this browser's form cookie. */
     private static function registerError(array $errors,array $values): never {
-        $key=self::registerStateKey();
+        $key=self::formStateKey('registration');
         if ($key!=='') set_transient($key,['errors'=>$errors,'values'=>array_intersect_key($values,array_flip(['login','email','role','telegram_nick']))],10*MINUTE_IN_SECONDS);
         self::go('/register/','register_error');
     }
@@ -152,13 +161,24 @@ final class Auth {
         return $errors;
     }
 
+    private static function loginResponse(string $path,string $error=''): never {
+        if (self::value('inline_login')==='1') {
+            if ($error!=='') wp_send_json_error(self::message($error));
+            wp_send_json_success(home_url($path));
+        }
+        if ($error==='login_failed' && ($key=self::formStateKey('login'))!=='') {
+            set_transient($key,sanitize_text_field(self::value('login')),5*MINUTE_IN_SECONDS);
+        }
+        self::go($path,$error);
+    }
+
     public static function login(): void {
         self::check('login');
-        if (is_user_logged_in()) self::go(self::destination(get_current_user_id()));
-        if (!self::limit('login')) self::go('/login/','limited');
+        if (is_user_logged_in()) self::loginResponse(self::destination(get_current_user_id()));
+        if (!self::limit('login')) self::loginResponse('/login/','limited');
         $u=wp_signon(['user_login'=>sanitize_text_field(self::value('login')),'user_password'=>self::value('password'),'remember'=>false],is_ssl());
-        if (is_wp_error($u)) self::go('/login/',$u->get_error_code()==='tcs_suspended'?'suspended':'login_failed');
-        self::go(self::destination($u->ID));
+        if (is_wp_error($u)) self::loginResponse('/login/',$u->get_error_code()==='tcs_suspended'?'suspended':'login_failed');
+        self::loginResponse(self::destination($u->ID));
     }
 
     public static function register(): void {
@@ -190,7 +210,7 @@ final class Auth {
         catch (\Throwable $error) { $failure=['_form'=>'Регистрация временно недоступна. Попробуйте ещё раз.']; }
         finally {if ($lock!==null) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
         if ($failure) self::registerError($failure,$values);
-        if (($key=self::registerStateKey())!=='') delete_transient($key);
+        if (($key=self::formStateKey('registration'))!=='') delete_transient($key);
         try { Database::ensureWallet($id); } catch (\Throwable $e) { /* retried on dashboard */ }
         wp_set_current_user($id);
         wp_set_auth_cookie($id,false,is_ssl());

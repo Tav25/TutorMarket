@@ -5,7 +5,26 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
     const browser=await chromium.launch({headless:true,executablePath:process.env.MV_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
     const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    async function checkPasswordToggle(form) {
+        const password=form.locator('[name=password]');
+        assert.equal(await password.getAttribute('type'),'password');
+        await password.fill('abc123');
+        await form.getByRole('button',{name:'Показать пароль'}).click();
+        assert.equal(await password.getAttribute('type'),'text');
+        await form.getByRole('button',{name:'Скрыть пароль'}).click();
+        assert.equal(await password.getAttribute('type'),'password');
+        assert.equal(await password.inputValue(),'abc123');
+    }
+    await page.goto(base+'/login/');
+    const login=page.locator('#tcs-login-form');
+    await checkPasswordToggle(login);
+    await login.locator('[name=login]').fill(f.stamp+'@.example.invalid');
+    await login.getByRole('button',{name:'Войти'}).click();
+    await page.getByText('Неверные данные для входа.').waitFor();
+    assert.equal(await login.locator('[name=login]').inputValue(),f.stamp+'@.example.invalid');
+    assert.equal(await login.locator('[name=password]').inputValue(),'abc123');
     await page.goto(base+'/register/');const form=page.locator('#tcs-register-form');await form.waitFor();
+    await checkPasswordToggle(form);
     assert.equal(await form.locator('[name=password]').getAttribute('minlength'),'6');assert.equal(await form.locator('[name=password]').getAttribute('maxlength'),'12');
     assert.equal(await form.locator('[data-tutor-telegram]').isVisible(),false);assert(await form.locator('[name=telegram_nick]').isDisabled());
     await form.locator('[name=role]').selectOption('tutor');assert(await form.locator('[data-tutor-telegram]').isVisible());assert(await form.locator('[name=telegram_nick]').isEnabled());
