@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.9.8';
+const TM_DESIGN_VERSION='0.9.9';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 require_once __DIR__.'/inc/public-branding.php';
@@ -11,7 +11,8 @@ add_action('after_setup_theme',static function() {
     add_theme_support('html5',['search-form','gallery','caption','style','script']);
 });
 add_action('wp_enqueue_scripts',static function() {
-    wp_enqueue_style('tutormarket-design',get_stylesheet_uri(),[],TM_DESIGN_VERSION);
+    wp_enqueue_style('tutormarket-fonts',get_theme_file_uri('/assets/fonts/fonts.css'),[],TM_DESIGN_VERSION);
+    wp_enqueue_style('tutormarket-design',get_stylesheet_uri(),['tutormarket-fonts'],TM_DESIGN_VERSION);
     wp_enqueue_script('tutormarket-design',get_theme_file_uri('/assets/site.js'),[],TM_DESIGN_VERSION,true);
     if (tm_design_is_workspace()) {
         wp_enqueue_style('tutormarket-tutor-workspace',get_theme_file_uri('/assets/tutor-workspace.css'),['tutormarket-design'],TM_DESIGN_VERSION);

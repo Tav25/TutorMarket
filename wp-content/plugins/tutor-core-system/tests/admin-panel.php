@@ -117,6 +117,7 @@ require __DIR__.'/../includes/AdminTeaching.php';
 require __DIR__.'/../includes/AdminPanel.php';
 require __DIR__.'/../includes/Disputes.php';
 function check($condition,$name){if(!$condition)throw new \Exception('FAIL: '.$name);echo 'PASS: '.$name."\n";}
+function get_theme_file_uri($file){return "/theme".$file;}
 function request($actor,$op,$data=[]){$GLOBALS['actor']=$actor;$_SERVER['REQUEST_METHOD']='POST';$_POST=['op'=>$op]+$data;try{\TutorMarket\AdminPanel::handle();}catch(JsonResult $r){check(!$GLOBALS['wpdb']->locks,'moderation locks released');return $r;}}
 function revision($post){return hash('sha256',$post->post_status.'|'.$post->post_modified_gmt.'|'.$post->post_title.'|'.$post->post_content.'|'.get_post_meta($post->ID,'_tcs_rate',true).'|'.get_post_meta($post->ID,'_tcs_profile_revision',true));}
 \TutorMarket\AdminPanel::install();
