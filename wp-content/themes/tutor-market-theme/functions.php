@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-const TM_DESIGN_VERSION='0.9.9';
+const TM_DESIGN_VERSION='0.9.10';
 require_once __DIR__.'/inc/content.php';
 require_once __DIR__.'/inc/branding.php';
 require_once __DIR__.'/inc/public-branding.php';
@@ -44,7 +44,7 @@ function tm_design_asset(string $file): string {
     return add_query_arg('ver', TM_DESIGN_VERSION, get_theme_file_uri('/assets/'.$file));
 }
 function tm_design_hero_art(): void {
-    echo '<img class="hero-illustration" src="'.esc_url(tm_design_asset('marlevox-hero.png')).'" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">';
+    echo '<img class="hero-illustration" src="'.esc_url(tm_design_asset('editorial-hero.webp')).'" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">';
 }
 function tm_design_initial(string $name): string {
     return preg_match('/[\p{L}\p{N}]/u',$name,$matches)?$matches[0]:'T';
@@ -65,7 +65,7 @@ function tm_design_reading_minutes(string $content): int {
 }
 function tm_design_cover(string $variant='lavender'): void {
     $variant=in_array($variant,['lavender','peach','mint'],true)?$variant:'lavender';
-    echo '<img src="'.esc_url(tm_design_asset('cover-'.$variant.'.png')).'" width="1280" height="720" alt="" loading="lazy" decoding="async">';
+    echo '<img src="'.esc_url(tm_design_asset('editorial-'.$variant.'.webp')).'" width="1672" height="941" alt="" loading="lazy" decoding="async">';
 }
 function tm_design_article_card(\WP_Post $post): void {
     $variant=(string)get_post_meta($post->ID,'_tm_cover',true);
