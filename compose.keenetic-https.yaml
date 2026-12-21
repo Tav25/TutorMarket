@@ -8,11 +8,11 @@ services:
     configs:
       - source: marlevox_keenetic_php_ini
         target: /usr/local/etc/php/conf.d/zz-marlevox-keenetic.ini
-      - source: marlevox_keenetic_php_proxy
+      - source: marlevox_keenetic_php_proxy_v2
         target: /usr/local/etc/php/marlevox-keenetic.php
 
 configs:
   marlevox_keenetic_php_ini:
     file: "${MARLEVOX_KEENETIC_CONFIG_DIR:?Set MARLEVOX_KEENETIC_CONFIG_DIR}/https.ini"
-  marlevox_keenetic_php_proxy:
+  marlevox_keenetic_php_proxy_v2:
     file: "${MARLEVOX_KEENETIC_CONFIG_DIR:?Set MARLEVOX_KEENETIC_CONFIG_DIR}/https.php"

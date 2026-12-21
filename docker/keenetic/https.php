@@ -10,4 +10,14 @@ if ($keeneticHost !== '' && in_array($requestHost, $allowedHosts, true)) {
     $_SERVER['HTTPS'] = 'on';
     $_SERVER['SERVER_PORT'] = '443';
     $_SERVER['REQUEST_SCHEME'] = 'https';
+
+    // WordPress may still have the export's local URL and port in wp_options.
+    // Override the configured URLs for this request, without rewriting the DB.
+    $publicUrl = 'https://' . $keeneticHost;
+    if (!defined('WP_HOME')) {
+        define('WP_HOME', $publicUrl);
+    }
+    if (!defined('WP_SITEURL')) {
+        define('WP_SITEURL', $publicUrl);
+    }
 }
