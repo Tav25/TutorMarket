@@ -44,6 +44,7 @@
     }
     const find = name => root.querySelector('[data-' + name + ']');
     const list = find('msg-list'), listStatus = find('list-status'), moreButton = find('msg-more');
+    const search=find('msg-search'), student=root.dataset.role==='student';
     const thread = find('msg-thread'), personNode = find('msg-person'), history = find('msg-history');
     const items = find('msg-items'), empty = find('msg-empty'), olderButton = find('msg-older');
     const status = find('msg-status'), form = find('msg-form'), input = form.querySelector('textarea');
@@ -51,7 +52,7 @@
     const dialogs = new Map(), messages = new Map(), drafts = new Map(), pendingKeys = new Map();
     let peer = 0, generation = 0, listCursor = 0, listBusy = false, threadBusy = false, sending = false;
     let lastList = 0, lastMarked = 0, marking = false, readThrough = 0, canSend = false, canLoadOlder = false;
-    let loadedThread = false, paginated = false;
+    let loadedThread = false, loadedPages=1, searchRevision=0, listRefreshQueued=false, historyCursor=null;
     let currentPerson = null, listSignature = '', messageSignature = '';
     const make = (tag, cls, text) => {
         const el = document.createElement(tag);
@@ -70,7 +71,9 @@
     const avatar = p => {
         const el = make('span','mv-msg-avatar', (p.name || '?').trim().slice(0,1).toUpperCase());
         el.setAttribute('aria-hidden','true');
-        if (p.photo && p.photo.startsWith('/') && !p.photo.startsWith('//')) {
+        if (safePath(p.photo) && p.portrait && Number.isFinite(p.portrait.x) && Number.isFinite(p.portrait.y)) {
+            el.textContent='';el.style.backgroundImage='url('+JSON.stringify(p.photo)+')';el.style.backgroundSize='400% 300%';el.style.backgroundPosition=p.portrait.x+'% '+p.portrait.y+'%';
+        } else if (safePath(p.photo)) {
             const img = make('img'); img.src = p.photo; img.alt = '';
             img.addEventListener('error', () => img.remove()); el.append(img);
         }
@@ -78,58 +81,91 @@
     };
     const nearBottom = () => history.scrollHeight - history.scrollTop - history.clientHeight < 60;
     const visibleThread = () => !document.hidden && peer > 0 && root.classList.contains('mv-msg-open') && thread.getClientRects().length > 0;
-    const sortedMessages = () => [...messages.values()].sort((a,b) => a.id-b.id);
-    const latest = () => { let max = 0; for (const id of messages.keys()) max = Math.max(max,id); return max; };
+    const sortedMessages = () => [...messages.values()].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.kind-b.kind || a.id-b.id);
+    const latest = () => { let max = 0; for (const m of messages.values()) if (!m.event) max = Math.max(max,m.id); return max; };
+    const groupLabels = {unread:'Непрочитанные',dialog:'Диалоги',contact:student?'Мои преподаватели':'Мои ученики',catalog:'Все преподаватели'};
+    const groupOrder = ['unread','dialog','contact','catalog'];
+    const safePath = url => typeof url==='string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\');
+    const profileLink = p => {
+        if (!safePath(p.profile_url)) return null;
+        const link=make('a','mv-msg-profile','Анкета ↗');link.href=p.profile_url;
+        link.target='_blank';link.rel='noopener noreferrer';link.setAttribute('aria-label','Открыть анкету: '+p.name);
+        return link;
+    };
     const renderList = () => {
-        const data = [...dialogs.values()].sort((a,b) => b.last_id-a.last_id);
-        const signature = JSON.stringify([peer,data]);
+        const data = [...dialogs.values()].sort((a,b) => groupOrder.indexOf(a.group)-groupOrder.indexOf(b.group) ||
+            (a.group==='catalog' ? a.name.localeCompare(b.name,'ru') : String(b.created_at).localeCompare(String(a.created_at))) || b.last_id-a.last_id || a.id-b.id);
+        const signature = JSON.stringify([peer,data,search.value]);
         if (signature === listSignature) return;
         listSignature = signature;
         const focusedPeer = document.activeElement?.dataset?.peer;
         list.replaceChildren();
-        if (!data.length) list.append(make('p','mv-msg-list-empty','Диалогов пока нет. Откройте анкету преподавателя или своё занятие.'));
+        if (!data.length) list.append(make('p','mv-msg-list-empty',search.value.trim()?'Ничего не найдено.':student?'Нет доступных преподавателей.':'Ученики появятся после сообщения, записи на занятие или покупки абонемента.'));
+        let group='';
         data.forEach(p => {
+            if (group!==p.group) {group=p.group;list.append(make('h3','mv-msg-group',groupLabels[group]||'Контакты'));}
+            const entry=make('div','mv-msg-entry');
             const btn = make('button','mv-msg-dialog');
             btn.type = 'button'; btn.dataset.peer = String(p.id);
             btn.setAttribute('aria-current',p.id === peer ? 'true' : 'false');
             const main = make('div','mv-msg-dialog-main');
             const line = make('div','mv-msg-dialog-title');
-            line.append(make('strong','',p.name),make('time','',timeLabel(p.created_at)));
+            line.append(make('strong','',p.name));
+            if (p.created_at) line.append(make('time','',timeLabel(p.created_at)));
             const snippet = make('div','mv-msg-dialog-preview');
-            snippet.append(make('span','',(p.mine?'Вы: ':'') + p.preview));
-            if (p.unread) snippet.append(make('span','mv-msg-count',p.unread > 99?'99+':String(p.unread)));
-            main.append(line,snippet);
+            const languages = (p.languages||[]).join(' · ');
+            if (languages) main.append(line,make('div','mv-msg-language',languages));else main.append(line);
+            if (p.preview || p.unread) {
+                snippet.append(make('span','',(p.mine?'Вы: ':'') + (p.preview||'')));
+                if (p.unread) snippet.append(make('span','mv-msg-count',p.unread > 99?'99+':String(p.unread)));
+                main.append(snippet);
+            }
             btn.append(avatar(p),main);
             btn.addEventListener('click',() => open(p.id));
-            list.append(btn);
+            entry.append(btn);
+            const link=profileLink(p);if(link)entry.append(link);
+            list.append(entry);
         });
         if (focusedPeer) [...list.querySelectorAll('button[data-peer]')].find(b => b.dataset.peer === focusedPeer)?.focus({preventScroll:true});
     };
     const loadList = async (older = false) => {
-        if (listBusy || expired || (older && !listCursor)) return;
+        if (expired || (older && (!listCursor || listBusy))) return;
+        if (listBusy) {listRefreshQueued=true;return;}
         listBusy = true; moreButton.disabled = true;
+        const query=search.value.trim(), revision=searchRevision;
         try {
-            const data = await api('list', {before:older?listCursor:0});
-            if (!older) {
-                // Keep paginated older dialogs, replacing the latest window with fresh data.
-                const ids = new Set(data.dialogs.map(d => d.id));
-                const cutoff = data.dialogs.at(-1)?.last_id || 0;
-                for (const [k,v] of dialogs) if (!ids.has(k) && (v.last_id >= cutoff || !data.next)) dialogs.delete(k);
+            const fresh=new Map();let next=0,pages=older?1:loadedPages;
+            for(let i=0;i<pages;i++) {
+                const data=await api('contacts',{search:query,offset:older?listCursor:next});
+                if(revision!==searchRevision)return;
+                data.contacts.forEach(p=>fresh.set(p.id,p));
+                next=data.next;setBadge(data.unread);
+                if(!next)break;
             }
-            data.dialogs.forEach(d => dialogs.set(d.id,d));
-            if (older) paginated = true;
-            if (older || !paginated) listCursor = data.next;
-            if (!older && !data.next) { listCursor = 0; paginated = false; }
-            moreButton.hidden = !listCursor; setBadge(data.unread); renderList();
-            listStatus.textContent = ''; lastList = Date.now();
-        } catch (e) { listStatus.textContent = e.message; }
-        finally { listBusy = false; moreButton.disabled = false; }
+            if(!older)dialogs.clear();else loadedPages++;
+            fresh.forEach((v,k)=>dialogs.set(k,v));listCursor=next;
+            moreButton.hidden=!next;renderList();
+            listStatus.textContent='';lastList=Date.now();
+        } catch(e) {if(revision===searchRevision)listStatus.textContent=e.message;}
+        finally {
+            listBusy=false;moreButton.disabled=false;
+            if(listRefreshQueued){listRefreshQueued=false;loadList();}
+        }
     };
+    let searchTimer;
+    search.addEventListener('input',()=>{
+        searchRevision++;loadedPages=1;listCursor=0;moreButton.hidden=true;
+        dialogs.clear(); listSignature='';list.replaceChildren();listStatus.textContent='Поиск…';
+        clearTimeout(searchTimer);
+        searchTimer=setTimeout(()=>loadList(),250);
+    });
     const renderPerson = p => {
         if (currentPerson && JSON.stringify(currentPerson) === JSON.stringify(p)) return;
         currentPerson = p;
         const info = make('div','mv-msg-person-info');
-        info.append(make('strong','',p.name),make('small','',p.role === 'tutor'?'Преподаватель':'Ученик'));
+        const name=make('strong','',p.name), link=profileLink(p);
+        if (link) {link.textContent=p.name+' ↗';name.replaceChildren(link);}
+        info.append(name,make('small','',(p.languages||[]).join(' · ') || (p.role === 'tutor'?'Преподаватель':'Ученик')));
         personNode.replaceChildren(avatar(p),info);
     };
     const renderMessages = (mode = 'auto') => {
@@ -143,6 +179,16 @@
         for (const m of data) {
             const nextDay = dateLabel(m.created_at);
             if (nextDay !== day) { day = nextDay; items.append(make('div','mv-msg-day',day)); }
+            if (m.event) {
+                const event=make('div','mv-msg-event');
+                event.append(make('strong','',m.title));
+                if(m.start_at) event.append(make('div','',dateLabel(m.start_at)+' · '+timeLabel(m.start_at)+'–'+timeLabel(m.end_at)));
+                if(m.body)event.append(make('div','',m.body));
+                if(m.quantity)event.append(make('div','','Количество занятий: '+m.quantity));
+                if(m.price)event.append(make('div','','Стоимость: '+m.price));
+                event.append(make('small','',timeLabel(m.created_at)));
+                items.append(event);continue;
+            }
             const bubble = make('div','mv-msg-bubble'+(m.mine?' is-mine':''));
             const body = make('div','mv-msg-body',m.body);
             const meta = make('div','mv-msg-meta',timeLabel(m.created_at));
@@ -168,7 +214,7 @@
             const data = await api('read',{peer:id,through});
             if (g === generation) {
                 lastMarked = through; setBadge(data.unread);
-                if (dialogs.has(id)) { dialogs.get(id).unread = 0; renderList(); }
+                if (dialogs.has(id)) { const d=dialogs.get(id);d.unread=0;if(d.group==='unread')d.group='dialog';renderList(); }
             }
         } catch { /* Retry on the next poll. */ }
         finally { marking = false; }
@@ -179,12 +225,16 @@
         threadBusy = true; olderButton.disabled = true;
         try {
             if (!loadedThread && mode === 'poll') mode = 'initial';
-            const data = await api('thread',{peer:id,
-                ...(mode === 'older' ? {before:sortedMessages()[0]?.id || 0} : mode === 'poll' ? {after:latest()} : {})});
+            const data = await api('timeline',{peer:id,...(mode==='older'&&historyCursor?{cursor:historyCursor}:{})});
             if (g !== generation) return;
             loadedThread = true; renderPerson(data.person); canSend = data.can_send; form.hidden = !canSend;
-            data.messages.forEach(m => messages.set(m.id,m)); readThrough = data.read_through;
-            if (mode === 'initial' || mode === 'older') canLoadOlder = data.more;
+            // After a long pause, reset a non-overlapping window to avoid a history gap.
+            if (mode==='poll' && messages.size && data.entries.length && !data.entries.some(m=>messages.has(m.key))) {
+                messages.clear();mode='initial';
+            }
+            data.entries.forEach(m => messages.set(m.key,m)); readThrough = data.read_through;
+            if (mode === 'initial' || mode === 'older') {historyCursor=data.next;canLoadOlder=!!historyCursor;}
+            else if (!historyCursor && data.next && messages.size<=data.entries.length) {historyCursor=data.next;canLoadOlder=true;}
             olderButton.hidden = !canLoadOlder;
             renderMessages(mode === 'initial'?'bottom':mode === 'older'?'older':'auto');
             if (!canSend) status.textContent = 'Отправка этому пользователю сейчас недоступна.';
@@ -201,7 +251,7 @@
         if (peer === id) { root.classList.add('mv-msg-open'); markRead(); return; }
         if (peer) drafts.set(peer,input.value);
         generation++; peer = id; messages.clear(); lastMarked = 0; readThrough = 0;
-        currentPerson = null; loadedThread = false; canSend = false; canLoadOlder = false; messageSignature = '';
+        currentPerson = null; historyCursor=null; loadedThread = false; canSend = false; canLoadOlder = false; messageSignature = '';
         root.classList.add('mv-msg-open');
         personNode.textContent = 'Загрузка диалога…'; items.replaceChildren(); empty.hidden = false;
         empty.textContent = 'Загружаем сообщения…'; status.textContent = ''; form.hidden = true; olderButton.hidden = true;
@@ -213,7 +263,7 @@
         if (sending) return;
         root.classList.remove('mv-msg-open');
     });
-    olderButton.addEventListener('click',() => loadThread('older'));
+    olderButton.addEventListener('click',() => {if(historyCursor)loadThread('older');});
     moreButton.addEventListener('click',() => loadList(true));
     history.addEventListener('scroll', markRead, {passive:true});
     input.addEventListener('keydown',e => {

@@ -89,33 +89,41 @@ final class Messenger {
     }
     private static function booked(int $student,int $tutor): bool {
         global $wpdb;$b=Database::table('bookings');
-        $row=self::row($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND tutor_id=%d LIMIT 1",$student,$tutor));
+        $p=Database::table('packages');
+        $row=self::row($wpdb->prepare("SELECT id FROM $b WHERE student_id=%d AND tutor_id=%d UNION ALL SELECT id FROM $p WHERE student_id=%d AND tutor_id=%d LIMIT 1",$student,$tutor,$student,$tutor));
         return $row!==null;
     }
-    private static function published(int $tutor): bool {
-        $id=Profiles::profileId($tutor);
-        return $id>0 && get_post_status($id)==='publish';
+    private static function publicProfile(int $tutor): int {
+        $ids=get_posts(['post_type'=>'tutor_profile','post_status'=>'publish','author'=>$tutor,'fields'=>'ids','numberposts'=>1,'orderby'=>'ID','order'=>'ASC']);
+        return (int)($ids[0]??0);
     }
+    private static function published(int $tutor): bool {return self::publicProfile($tutor)>0;}
     /** An existing dialog is readable by its members even if the other account is inactive.
-     * Starting a dialog: student -> published tutor; tutor -> own booked student.
+     * Starting a dialog: student -> published tutor; tutor -> own booked student or package purchaser.
      */
     private static function access(int $user,int $peer): array {
         [$student,$tutor]=self::pair($user,$peer);
         $conversation=self::conversation($student,$tutor);
         $active=self::role($student)==='student' && self::role($tutor)==='tutor';
-        if (!$conversation && (!$active || !(($user===$student && self::published($tutor)) || self::booked($student,$tutor)))) throw new \DomainException('Диалог недоступен.');
+        if (!$conversation && !self::booked($student,$tutor) && !($active && $user===$student && self::published($tutor))) throw new \DomainException('Диалог недоступен.');
         return [$student,$tutor,$conversation,$active];
     }
     private static function person(int $id,string $role): array {
-        $account=get_userdata($id);$name=$account?($account->display_name?:'Пользователь'):'Аккаунт удалён';$photo='';
+        $account=get_userdata($id);$name=$account?($account->display_name?:'Пользователь'):'Аккаунт удалён';$photo='';$url='';$languages=[];$portrait=null;
         if ($role==='tutor' && $account) {
-            $profile=Profiles::profileId($id);
+            $profile=self::publicProfile($id);
             if ($profile && get_post_status($profile)==='publish') {
                 $name=get_the_title($profile)?:$name;
                 $photo=get_the_post_thumbnail_url($profile,'thumbnail')?:'';
+                $url=wp_make_link_relative(get_permalink($profile));
+                $languages=LanguageProfiles::names(LanguageProfiles::values($profile));
+                if (!$photo && ($index=TutorPhotos::demoIndex($profile))!==null) {
+                    $photo=plugins_url($index===0?'assets/elena-sokolova-blonde.png':'assets/demo-tutors.png',dirname(__DIR__).'/tutor-core-system.php');
+                    if ($index!==0) $portrait=['x'=>($index%4)*100/3,'y'=>intdiv($index,4)*50];
+                }
             }
         }
-        return ['id'=>$id,'name'=>wp_strip_all_tags($name),'role'=>$role,'photo'=>$photo?wp_make_link_relative($photo):''];
+        return ['id'=>$id,'name'=>wp_strip_all_tags($name),'role'=>$role,'photo'=>$photo?wp_make_link_relative($photo):'','profile_url'=>$url,'languages'=>$languages,'portrait'=>$portrait];
     }
     private static function message(object $row,int $user): array {
         return ['id'=>(int)$row->id,'mine'=>(int)$row->sender_id===$user,'body'=>(string)$row->body,
@@ -144,6 +152,90 @@ final class Messenger {
                 'mine'=>(int)$row->sender_id===$user,'created_at'=>str_replace(' ','T',$row->created_at).'Z','unread'=>(int)$row->unread];
         }
         return ['dialogs'=>$items,'next'=>$more?(int)end($rows)->last_message_id:0,'unread'=>self::unread($user)];
+    }
+
+    /** Read-only address book. A booking or purchased package is sufficient contact;
+     * simply visiting a profile or opening an empty thread is not. */
+    public static function contacts(int $user,string $search='',int $offset=0): array {
+        global $wpdb;
+        $role=self::role($user);if ($role==='') throw new \DomainException('Нет доступа.');
+        $student=$role==='student';$column=$student?'student_id':'tutor_id';$other=$student?'tutor_id':'student_id';
+        $c=self::table('conversations');$m=self::table('messages');$b=Database::table('bookings');$p=Database::table('packages');
+        $sources=$wpdb->prepare("SELECT $other AS peer,last_message_id AS last_id,NULL AS activity FROM $c WHERE $column=%d
+ UNION ALL SELECT $other,0,created_at FROM $b WHERE $column=%d
+ UNION ALL SELECT $other,0,created_at FROM $p WHERE $column=%d",$user,$user,$user);
+        if ($student) {
+            $cap=$wpdb->get_blog_prefix().'capabilities';
+            $sources.=$wpdb->prepare(" UNION ALL SELECT post_author,0,NULL FROM {$wpdb->posts} published
+ WHERE post_type='tutor_profile' AND post_status='publish'
+ AND EXISTS (SELECT 1 FROM {$wpdb->usermeta} um WHERE um.user_id=published.post_author AND um.meta_key=%s AND um.meta_value LIKE %s
+ AND um.meta_value NOT LIKE %s AND um.meta_value NOT LIKE %s AND um.meta_value NOT LIKE %s)
+ AND NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} um WHERE um.user_id=published.post_author AND um.meta_key='_tcs_suspended' AND um.meta_value NOT IN ('','0'))",
+                $cap,'%"tcs_tutor";b:1%','%"tcs_student";b:1%','%"administrator";b:1%','%"tcs_manager";b:1%');
+        }
+        $profileJoin=$student?"LEFT JOIN {$wpdb->posts} profile ON profile.ID=(SELECT MIN(pp.ID) FROM {$wpdb->posts} pp WHERE pp.post_author=x.peer AND pp.post_type='tutor_profile' AND pp.post_status='publish')":'';
+        $name=$student?"COALESCE(NULLIF(profile.post_title,''),NULLIF(account.display_name,''),'Аккаунт удалён')":"COALESCE(NULLIF(account.display_name,''),'Аккаунт удалён')";
+        $filter='';$search=mb_substr(trim($search),0,100);
+        if ($search!=='') {
+            $like='%'.$wpdb->esc_like($search).'%';
+            $filter=$wpdb->prepare(" AND ($name LIKE %s",$like);
+            if ($student) $filter.=$wpdb->prepare(" OR EXISTS (SELECT 1 FROM {$wpdb->term_relationships} tr JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id=tr.term_taxonomy_id JOIN {$wpdb->terms} t ON t.term_id=tt.term_id WHERE tr.object_id=profile.ID AND tt.taxonomy='tutor_subject' AND t.name LIKE %s)",$like);
+            $filter.=')';
+        }
+        $uid=(int)$user;$offset=max(0,$offset);$limit=self::PAGE+1;
+        $rows=self::rows("SELECT x.peer,x.last_id,x.activity,m.body,m.sender_id,m.created_at,
+ $name AS sort_name, (SELECT COUNT(*) FROM $m u JOIN $c uc ON uc.id=u.conversation_id WHERE uc.$column=$uid AND uc.$other=x.peer AND u.recipient_id=$uid AND u.read_at IS NULL) AS unread
+ FROM (SELECT peer,MAX(last_id) AS last_id,MAX(activity) AS activity FROM ($sources) seeds GROUP BY peer) x
+ LEFT JOIN {$wpdb->users} account ON account.ID=x.peer $profileJoin LEFT JOIN $m m ON m.id=x.last_id
+ WHERE x.peer<>$uid $filter
+ ORDER BY (unread>0) DESC,(x.last_id>0) DESC,(x.activity IS NOT NULL) DESC,IF(x.last_id>0,m.created_at,x.activity) DESC,sort_name ASC,x.peer ASC LIMIT $limit OFFSET $offset");
+        $more=count($rows)>self::PAGE;$items=[];
+        foreach (array_slice($rows,0,self::PAGE) as $row) {
+            $person=self::person((int)$row->peer,$student?'tutor':'student');
+            $group=(int)$row->unread>0?'unread':((int)$row->last_id>0?'dialog':($row->activity?'contact':'catalog'));
+            $at=$row->created_at?:$row->activity;
+            $items[]=$person+['group'=>$group,'last_id'=>(int)$row->last_id,'preview'=>$row->last_id?mb_substr((string)$row->body,0,120):($row->activity?'Есть запись или абонемент':''),
+                'mine'=>$row->last_id&&(int)$row->sender_id===$user,'created_at'=>$at?str_replace(' ','T',$at).'Z':'','unread'=>(int)$row->unread];
+        }
+        return ['contacts'=>$items,'next'=>$more?$offset+self::PAGE:0,'unread'=>self::unread($user)];
+    }
+
+    /** Unified chronological timeline: system events are projected from committed
+     * booking/package records; they cannot be forged via the message API. */
+    public static function timeline(int $user,int $peer,array $before=[]): array {
+        global $wpdb;
+        [$student,$tutor,$c,$active]=self::access($user,$peer);
+        $m=self::table('messages');$b=Database::table('bookings');$p=Database::table('packages');
+        $where=$wpdb->prepare('student_id=%d AND tutor_id=%d',$student,$tutor);
+        $cid=$c?(int)$c->id:0;
+        $union="SELECT id,4 AS kind,created_at AS event_at,body,sender_id,read_at,NULL AS start_at,NULL AS end_at,NULL AS price,NULL AS quantity FROM $m WHERE conversation_id=$cid
+ UNION ALL SELECT id,0,created_at,topic,0,NULL,start_at,end_at,price_cents,NULL FROM $b WHERE $where
+ UNION ALL SELECT id,1,created_at,'',0,NULL,NULL,NULL,unit_cents*quantity,quantity FROM $p WHERE $where
+ UNION ALL SELECT id,2,completed_at,'',0,NULL,start_at,end_at,NULL,NULL FROM $b WHERE $where AND completed_at IS NOT NULL
+ UNION ALL SELECT id,3,COALESCE(resolved_at,updated_at),'',0,NULL,start_at,end_at,NULL,NULL FROM $b WHERE $where AND booking_status='cancelled'";
+        $cursor='';
+        if ($before) {
+            $at=$before['at']??'';$kind=$before['kind']??null;$id=$before['id']??null;
+            if (!is_string($at)||!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',$at)||!is_int($kind)||$kind<0||$kind>4||!is_int($id)||$id<1) throw new \DomainException('Некорректная страница истории.');
+            $cursor=$wpdb->prepare(' WHERE (event_at<%s OR (event_at=%s AND (kind<%d OR (kind=%d AND id<%d))))',$at,$at,$kind,$kind,$id);
+        }
+        $rows=self::rows("SELECT * FROM ($union) timeline $cursor ORDER BY event_at DESC,kind DESC,id DESC LIMIT ".(self::PAGE+1));
+        $more=count($rows)>self::PAGE;$rows=array_slice($rows,0,self::PAGE);$next=null;$entries=[];
+        if ($more) {$tail=end($rows);$next=['at'=>$tail->event_at,'kind'=>(int)$tail->kind,'id'=>(int)$tail->id];}
+        $iso=static fn($v)=>$v?str_replace(' ','T',$v).'Z':'';
+        foreach (array_reverse($rows) as $row) {
+            $kind=(int)$row->kind;$id=(int)$row->id;
+            if ($kind===4) {
+                $row->created_at=$row->event_at;$entries[]=self::message($row,$user)+['key'=>'4:'.$id,'kind'=>4];
+            } else {
+                $entries[]=['key'=>$kind.':'.$id,'id'=>$id,'kind'=>$kind,'event'=>true,'created_at'=>$iso($row->event_at),
+                    'title'=>['Забронировано занятие','Куплен абонемент','Занятие завершено','Занятие отменено'][$kind],
+                    'body'=>(string)$row->body,'start_at'=>$iso($row->start_at),'end_at'=>$iso($row->end_at),
+                    'price'=>$row->price!==null?Wallet::money((int)$row->price).' BYN':'','quantity'=>(int)$row->quantity];
+            }
+        }
+        $read=$cid?self::row($wpdb->prepare("SELECT COALESCE(MAX(id),0) AS n FROM $m WHERE conversation_id=%d AND sender_id=%d AND read_at IS NOT NULL",$cid,$user)):null;
+        return ['person'=>self::person($peer,$user===$student?'tutor':'student'),'can_send'=>$active,'entries'=>$entries,'next'=>$next,'read_through'=>(int)($read->n??0)];
     }
 
     public static function thread(int $user,int $peer,int $after=0,int $before=0): array {
@@ -223,6 +315,8 @@ final class Messenger {
             $peer=$id('peer');
             $result=match($value('action')) {
                 'list'=>self::dialogs($user,$id('before')),
+                'contacts'=>self::contacts($user,$value('search'),$id('offset')),
+                'timeline'=>self::timeline($user,$peer,is_array($params['cursor']??null)?$params['cursor']:[]),
                 'thread'=>self::thread($user,$peer,$id('after'),$id('before')),
                 'send'=>['message'=>self::send($user,$peer,$value('body'),$value('key'))],
                 'read'=>['unread'=>self::markRead($user,$peer,$id('through'))],
@@ -251,9 +345,9 @@ final class Messenger {
     public static function render(int $user): string {
         if ($user!==get_current_user_id() || self::role($user)==='') return '<p>Нет доступа к сообщениям.</p>';
         $peer=isset($_GET['peer'])&&is_scalar($_GET['peer'])?absint($_GET['peer']):0;
-        return '<div class="mv-messenger" data-mv-messenger data-peer="'.$peer.'">
-            <aside class="mv-msg-sidebar" aria-label="Диалоги"><div class="mv-msg-list-head"><h2>Диалоги</h2><p data-list-status role="status"></p></div>
-            <div class="mv-msg-list" data-msg-list></div><button type="button" class="mv-msg-more" data-msg-more hidden>Ещё диалоги</button></aside>
+        return '<div class="mv-messenger" data-mv-messenger data-peer="'.$peer.'" data-role="'.self::role($user).'">
+            <aside class="mv-msg-sidebar" aria-label="Диалоги"><div class="mv-msg-list-head"><h2>Контакты</h2><label class="mv-msg-sr" for="mv-contact-search">Поиск контактов</label><input id="mv-contact-search" type="search" data-msg-search placeholder="'.(self::role($user)==='student'?'Имя или язык преподавания':'Имя ученика').'" maxlength="100"><p data-list-status role="status"></p></div>
+            <div class="mv-msg-list" data-msg-list></div><button type="button" class="mv-msg-more" data-msg-more hidden>Ещё контакты</button></aside>
             <div class="mv-msg-thread" data-msg-thread><header class="mv-msg-header"><button type="button" class="mv-msg-back" data-msg-back aria-label="К диалогам">←</button><div class="mv-msg-person" data-msg-person>Выберите диалог</div></header>
             <div class="mv-msg-history" data-msg-history role="log" aria-label="История сообщений" aria-live="polite">
             <button type="button" class="mv-msg-older" data-msg-older hidden>Загрузить предыдущие</button><div data-msg-items></div><p class="mv-msg-empty" data-msg-empty>Здесь появится переписка.</p></div>

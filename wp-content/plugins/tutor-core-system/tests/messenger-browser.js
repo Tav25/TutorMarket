@@ -6,7 +6,7 @@ const markup=php.split("return '<div class=\"mv-messenger\"")[1].split("</noscri
 const source=fs.readFileSync(path.join(plugin,'assets/messenger.js'),'utf8');
 const css=['assets/tutor-dashboard.css','assets/messenger.css'].map(p=>fs.readFileSync(path.join(plugin,p),'utf8')).join('\n');
 const themeCss=fs.readFileSync(path.join(theme,'style.css'),'utf8');
-const state=[],people={1:{id:1,name:'Алина Ветрова',role:'student',photo:''},2:{id:2,name:'Елена Соколова',role:'tutor',photo:''}};
+const state=[],events=[{id:1,key:'0:1',kind:0,event:true,title:'Забронировано занятие',created_at:'2026-01-01T10:00:00Z',price:'45.00 BYN',start_at:'2026-01-02T10:00:00Z',end_at:'2026-01-02T11:00:00Z'}],people={1:{id:1,name:'Алина Ветрова',role:'student',photo:''},2:{id:2,name:'Елена Соколова',role:'tutor',photo:'',profile_url:'/tutor/elena/',languages:['Английский']}};
 const now=()=>new Date().toISOString();
 let failFirst=false;
 async function main(){
@@ -20,10 +20,15 @@ async function main(){
     if(req.url().endsWith('/api')){
      const x=req.postDataJSON(),other=user===1?2:1;
      const unread=()=>state.filter(m=>m.recipient===user&&!m.read).length;
-     const msg=m=>({id:m.id,mine:m.sender===user,body:m.body,created_at:m.at,read:m.read});
+     const msg=m=>({id:m.id,key:'4:'+m.id,kind:4,mine:m.sender===user,body:m.body,created_at:m.at,read:m.read});
      let result;
-     if(x.action==='list') result={dialogs:state.length?[{...people[other],last_id:state.at(-1).id,preview:state.at(-1).body,mine:state.at(-1).sender===user,created_at:state.at(-1).at,unread:unread()}]:[],next:0,unread:unread()};
-     if(x.action==='thread') result={person:people[other],can_send:true,messages:state.filter(m=>!x.after||m.id>x.after).map(msg),more:false,read_through:Math.max(0,...state.filter(m=>m.sender===user&&m.read).map(m=>m.id))};
+     if(x.action==='contacts') {
+      const current={...people[other],group:unread()?'unread':state.length?'dialog':events.length?'contact':'catalog',last_id:state.at(-1)?.id||0,preview:state.at(-1)?.body||'',mine:state.at(-1)?.sender===user,created_at:state.at(-1)?.at||'',unread:unread()};
+      const visible=user===1||state.length||events.length;
+      const match=!x.search||[current.name,...(current.languages||[])].join(' ').toLowerCase().includes(x.search.toLowerCase());
+      result={contacts:visible&&match?[current]:[],next:0,unread:unread()};
+     }
+     if(x.action==='timeline') result={person:people[other],can_send:true,entries:[...events,...state.map(msg)],next:null,read_through:Math.max(0,...state.filter(m=>m.sender===user&&m.read).map(m=>m.id))};
      if(x.action==='read'){state.filter(m=>m.recipient===user&&m.id<=x.through).forEach(m=>m.read=true);result={unread:unread()};}
      if(x.action==='send'){
       let m=state.find(m=>m.sender===user&&m.key===x.key);
@@ -34,12 +39,20 @@ async function main(){
      if(x.action==='unread')result={unread:unread()};
      await route.fulfill({contentType:'application/json',body:JSON.stringify(result)});return;
     }
-    const html='<div class="mv-messenger"'+markup.replace("'.$peer.'",String(peer))+'</noscript></div>';
+    const html='<div class="mv-messenger"'+markup.replace("'.$peer.'",String(peer)).replace("'.self::role($user).'",user===1?'student':'tutor').replace(/placeholder="[^"]*"/,'placeholder="Поиск"')+'</noscript></div>';
     await route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+themeCss+'\n'+css+'</style><body><main class="container"><div class="tcs-tutor-shell"><aside class="tcs-tutor-sidebar"><nav><a>Обзор</a><a aria-current="page">Сообщения <span class="mv-msg-count" data-mv-unread hidden></span></a></nav></aside><div class="tcs-tutor-content"><h1>Сообщения</h1>'+html+'</div></div></main><span hidden data-mv-message-config=\'{"url":"/api","nonce":"test"}\'></span><script>'+source+'</script></body></html>'});
    });
    await p.goto('https://mv.test/dashboard/');return p;
   }
-  const student=await page(1,1280,2);
+  const student=await page(1,1280,0);
+  await student.locator('.mv-msg-dialog').waitFor();
+  await student.locator('[data-msg-search]').fill('не существует');
+  await student.getByText('Ничего не найдено.').waitFor();
+  await student.locator('[data-msg-search]').fill('Английский');
+  await student.locator('.mv-msg-dialog').waitFor();
+  assert.equal(await student.locator('.mv-msg-entry a').getAttribute('href'),'/tutor/elena/');
+  await student.locator('.mv-msg-dialog').click();
+  await student.getByText('Забронировано занятие').waitFor();
   await student.locator('[data-msg-form]').waitFor({state:'visible'});
   failFirst=true;
   const text='Привет! <img src=x onerror=alert(1)>\nКогда урок?';
