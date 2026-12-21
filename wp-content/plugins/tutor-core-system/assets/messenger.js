@@ -168,26 +168,54 @@
         info.append(name,make('small','',(p.languages||[]).join(' · ') || (p.role === 'tutor'?'Преподаватель':'Ученик')));
         personNode.replaceChildren(avatar(p),info);
     };
+    const shortDateLabel = value => {
+        const date=new Date(value);
+        return Number.isNaN(date.getTime())?'':date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'});
+    };
+    const compactPrice = value => String(value||'').replace(/\.00 BYN$/,' Br').replace(/(\d)\.(\d{2}) BYN$/,'$1,$2 Br').replace(/ BYN$/,' Br');
+    const renderEvent = (m,expanded=false) => {
+        const styles=[
+            {cls:'booking',icon:'＋',label:'Запись'},
+            {cls:'package',icon:'▤',label:'Абонемент'},
+            {cls:'completed',icon:'✓',label:'Занятие завершено'},
+            {cls:'cancelled',icon:'×',label:'Отмена'}
+        ];
+        const style=styles[m.kind]||{cls:'booking',icon:'•',label:m.title||'Событие'};
+        const label=[style.label];
+        if(m.start_at && m.kind!==2)label.push(shortDateLabel(m.start_at)+', '+timeLabel(m.start_at));
+        if(m.quantity)label.push(m.quantity+' зан.');
+        if(m.price)label.push(compactPrice(m.price));
+        const event=make('details','mv-msg-event is-'+style.cls);
+        event.dataset.eventKey=m.key;event.open=expanded;
+        const summary=make('summary','mv-msg-event-chip');
+        const icon=make('span','mv-msg-event-icon',style.icon);icon.setAttribute('aria-hidden','true');
+        const chevron=make('span','mv-msg-event-chevron','⌄');chevron.setAttribute('aria-hidden','true');
+        summary.append(icon,make('span','mv-msg-event-label',label.join(' · ')),chevron);
+        const info=make('div','mv-msg-event-info');
+        info.append(make('strong','',m.title));
+        if(m.start_at)info.append(make('div','',dateLabel(m.start_at)+' · '+timeLabel(m.start_at)+(m.end_at?'–'+timeLabel(m.end_at):'')));
+        if(m.body)info.append(make('div','',m.body));
+        if(m.quantity)info.append(make('div','','Количество занятий: '+m.quantity));
+        if(m.price)info.append(make('div','','Стоимость: '+compactPrice(m.price)));
+        info.append(make('small','','Событие: '+dateLabel(m.created_at)+', '+timeLabel(m.created_at)));
+        event.append(summary,info);
+        return event;
+    };
     const renderMessages = (mode = 'auto') => {
         const data = sortedMessages();
         const signature = JSON.stringify([data,readThrough]);
         if (signature === messageSignature) return;
         messageSignature = signature;
         const atBottom = nearBottom(), height = history.scrollHeight, top = history.scrollTop;
+        const expanded=new Set([...items.querySelectorAll('details.mv-msg-event[open]')].map(e=>e.dataset.eventKey));
+        const focused=document.activeElement?.closest('summary.mv-msg-event-chip')?.parentElement?.dataset.eventKey;
         items.replaceChildren();
         let day = '';
         for (const m of data) {
             const nextDay = dateLabel(m.created_at);
             if (nextDay !== day) { day = nextDay; items.append(make('div','mv-msg-day',day)); }
             if (m.event) {
-                const event=make('div','mv-msg-event');
-                event.append(make('strong','',m.title));
-                if(m.start_at) event.append(make('div','',dateLabel(m.start_at)+' · '+timeLabel(m.start_at)+'–'+timeLabel(m.end_at)));
-                if(m.body)event.append(make('div','',m.body));
-                if(m.quantity)event.append(make('div','','Количество занятий: '+m.quantity));
-                if(m.price)event.append(make('div','','Стоимость: '+m.price));
-                event.append(make('small','',timeLabel(m.created_at)));
-                items.append(event);continue;
+                items.append(renderEvent(m,expanded.has(m.key)));continue;
             }
             const bubble = make('div','mv-msg-bubble'+(m.mine?' is-mine':''));
             const body = make('div','mv-msg-body',m.body);
@@ -200,6 +228,7 @@
             }
             bubble.append(body,meta); items.append(bubble);
         }
+        if(focused) [...items.querySelectorAll('details.mv-msg-event')].find(e=>e.dataset.eventKey===focused)?.querySelector('summary')?.focus({preventScroll:true});
         empty.hidden = data.length > 0;
         empty.textContent = 'Начните переписку с первым сообщением.';
         if (mode === 'older') history.scrollTop = top + history.scrollHeight - height;

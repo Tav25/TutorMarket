@@ -52,7 +52,16 @@ async function main(){
   await student.locator('.mv-msg-dialog').waitFor();
   assert.equal(await student.locator('.mv-msg-entry a').getAttribute('href'),'/tutor/elena/');
   await student.locator('.mv-msg-dialog').click();
-  await student.getByText('Забронировано занятие').waitFor();
+  const chip=student.locator('.mv-msg-event-chip');
+  await chip.waitFor({state:'visible'});
+  assert.match(await chip.innerText(),/Запись.*45 Br/);
+  assert.equal(await student.locator('.mv-msg-event-info').isVisible(),false);
+  assert.ok((await chip.boundingBox()).height<=28);
+  assert.ok(await chip.evaluate(el=>Math.abs(el.getBoundingClientRect().left-el.closest('[data-msg-items]').getBoundingClientRect().left)<2));
+  await chip.click();
+  await student.getByText('Забронировано занятие',{exact:true}).waitFor({state:'visible'});
+  await chip.click();
+  assert.equal(await student.locator('.mv-msg-event-info').isVisible(),false);
   await student.locator('[data-msg-form]').waitFor({state:'visible'});
   failFirst=true;
   const text='Привет! <img src=x onerror=alert(1)>\nКогда урок?';
