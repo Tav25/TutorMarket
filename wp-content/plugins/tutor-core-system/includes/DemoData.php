@@ -112,6 +112,7 @@ final class DemoData {
             $action=Auth::value('operation');
             if ($action==='create') $result=self::create();
             elseif ($action==='defense') $result=DefenseData::seed();
+            elseif ($action==='defense_chat') $result=DefenseConversation::seed();
             elseif ($action==='remove' && Auth::value('confirmation')==='DELETE DEMO') $result=self::remove();
             else throw new \RuntimeException('Неизвестное действие или не введено DELETE DEMO.');
         } catch (\Throwable $e) {wp_send_json_error(['message'=>$e instanceof \RuntimeException?$e->getMessage():'Операция не выполнена. Данные не изменены.'],422);}
@@ -281,6 +282,8 @@ final class DemoData {
             global $wpdb;
             $users=array_map('intval',$batch['users']);$profiles=array_map('intval',$batch['profiles']);
             $uid=implode(',',$users);$pid=implode(',',$profiles);
+            // Preserve any conversation with a demo participant, including a partially saved import.
+            if ((int)get_option('marlevox_messenger_schema',0)>0 && self::countRows('SELECT COUNT(*) FROM '.Messenger::table('conversations')." WHERE student_id IN ($uid) OR tutor_id IN ($uid)")) throw new \RuntimeException('У демопользователей есть переписка. Автоматическое удаление остановлено, чтобы её сохранить.');
             foreach($users as $id) { $user=get_userdata($id);if(!$user||get_user_meta($id,'_tcs_demo_batch',true)!==self::TAG||user_can($user,'manage_options')||user_can($user,'tcs_manage')) throw new \RuntimeException('Состав демопользователей изменился. Автоматическое удаление остановлено.'); }
             foreach($profiles as $id) if(get_post_meta($id,'_tcs_demo_batch',true)!==self::TAG) throw new \RuntimeException('Принадлежность анкеты демонабору не подтверждена. Удаление остановлено.');
             foreach($users as $id) if(get_user_meta($id,'session_tokens',true)) throw new \RuntimeException('Выйдите из всех демоаккаунтов перед удалением набора.');
@@ -325,6 +328,7 @@ final class DemoData {
         $out.='<form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="create">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<button>'.($exists?'Проверить: не создавать дубликаты':'Создать демоданные').'</button><p role="status" aria-live="polite" style="white-space:pre-wrap"></p></form></section>';
         if($exists) $out.='<section class="tm-card"><h2>Удаление демонабора</h2><p>Удалятся только записи этого импорта. Если появилась новая активность или аккаунту выданы права администратора, автоматическое удаление будет остановлено.</p><form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="remove">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<label>Введите DELETE DEMO <input name="confirmation" required pattern="DELETE DEMO" autocomplete="off"></label><button class="tm-secondary">Удалить демонабор</button><p role="status" aria-live="polite"></p></form></section>';
         if (class_exists(DefenseData::class)) $out.=DefenseData::panel();
+        if (class_exists(DefenseConversation::class)) $out.=DefenseConversation::panel();
         return $out.<<<'HTML'
 <script>document.querySelectorAll('.tcs-demo-form').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button'),status=form.querySelector('[role=status]');if(button.disabled)return;button.disabled=true;status.textContent='Обрабатываем демонабор…';try{const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new FormData(form),headers:{Accept:'application/json'}});const data=await r.json();status.textContent=data.data.message;if(data.success){const link=document.createElement('a');link.href=location.href;link.textContent=' Обновить сводку';status.append(link);}}catch{status.textContent='Ответ не получен. Обновите страницу и проверьте сводку: повторный запуск не создаёт дубликаты.';}finally{button.disabled=false;}}));</script>
 HTML;

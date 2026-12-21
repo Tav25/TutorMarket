@@ -237,7 +237,7 @@
             const body = make('div','mv-msg-body',m.body);
             const meta = make('div','mv-msg-meta',timeLabel(m.created_at));
             if (m.mine) {
-                const seen = m.read || m.id <= readThrough;
+                const seen = m.read;
                 const mark = make('span','mv-msg-receipt',seen?'✓✓':'✓');
                 mark.title = seen?'Прочитано':'Отправлено'; mark.setAttribute('aria-label',mark.title);
                 meta.append(mark);

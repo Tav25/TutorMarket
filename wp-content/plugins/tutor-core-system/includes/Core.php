@@ -35,6 +35,7 @@ final class Core {
         Auth::roles();
         DemoData::hooks();
         DefenseData::hooks();
+        DefenseConversation::hooks();
         Packages::hooks();
         Planner::hooks();
         Messenger::hooks();
