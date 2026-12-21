@@ -90,7 +90,7 @@ final class Profiles {
         $out='<section class="tcs-editor-heading"><div><p class="tcs-kicker">Профиль преподавателя</p><h2>Моя анкета</h2><p>Расскажите о себе, своём опыте и подходе к занятиям.</p></div><span class="tcs-status" data-profile-state>'.esc_html(self::state($user)).'</span></section>';
         if ($id && get_post_meta($id,'_tcs_moderation_reason',true)) $out.='<p class="tcs-notice" data-moderation-reason role="status">Причина отклонения: '.esc_html(get_post_meta($id,'_tcs_moderation_reason',true)).'</p>';
         $out.='<form id="tcs-profile-form" class="tcs-profile-editor" enctype="multipart/form-data" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-post.php'))).'" data-upload-url="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'" novalidate>'
-            .'<input type="hidden" name="action" value="tcs_profile">'.wp_nonce_field('tcs_profile','_wpnonce',true,false)
+            .'<input type="hidden" name="action" value="tcs_profile">'.wp_nonce_field('tcs_profile_byn','_wpnonce',true,false)
             .'<input type="hidden" name="revision" value="'.esc_attr(self::revision($user)).'"><input type="hidden" name="photo_nonce" value="'.esc_attr(wp_create_nonce('tcs_profile_photo')).'">'
             .'<input type="hidden" name="photo_id" value="'.(int)$data['photo_id'].'">';
         $out.='<section class="tcs-editor-card" data-field="photo_id"><h3>Фотография</h3><div class="tcs-photo-controls"><div class="tcs-photo-frame"><img data-photo-preview src="'.esc_url($url?:'').'" alt="Ваша фотография" '.(!$url?'hidden':'').'><span data-photo-placeholder '.($url?'hidden':'').' aria-hidden="true">Фото</span></div><div><p>JPG, PNG или WebP до 2 МБ.<br>От 200×200 до 3000×3000 пикселей. Мы подготовим квадратный аватар.</p><label class="tcs-file-button" for="tcs-photo-file">Загрузить или заменить фото</label><input id="tcs-photo-file" class="tcs-photo-input" type="file" accept="image/jpeg,image/png,image/webp"><button type="button" class="tcs-link-button" data-remove-photo '.(!$data['photo_id']?'hidden':'').'>Убрать фотографию</button><p class="tcs-field-error" data-error="photo_id" role="alert"></p></div></div><small>Фото необязательно. Изменения публичной анкеты применяются после отправки и модерации.</small></section>';
@@ -102,7 +102,7 @@ final class Profiles {
         $basics='<fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
         foreach($terms as $term) $basics.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
         $basics.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
-            .self::field('rate','Стоимость часа, USD','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
+            .self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="30000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
         $out.=LanguageProfiles::editor($data,$basics);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
         foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
@@ -126,7 +126,7 @@ final class Profiles {
         if ($submit && $data['title']==='') $errors['title']='Укажите имя для анкеты.';
         if ($submit && $data['description']==='') $errors['description']='Расскажите, как проходят ваши занятия.';
         if ($data['experience']!=='' && (!preg_match('/^\d{1,2}$/D',$data['experience']) || (int)$data['experience']>80)) $errors['experience']='Укажите целое число от 0 до 80 или оставьте поле пустым.';
-        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>10000)) $errors['rate']='Стоимость часа: от 0,01 до 10000 USD.';
+        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>30000)) $errors['rate']='Стоимость часа: от 0,01 до 30000 BYN.';
         if ($submit && $data['rate']==='') $errors['rate']='Укажите стоимость часа.';
         if ($data['rate']!=='' && !isset($errors['rate'])) $data['rate']=Wallet::money(Wallet::cents($data['rate']));
         $subjects=$raw['subjects']??[];
@@ -148,7 +148,7 @@ final class Profiles {
 
     public static function save(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте форму анкеты.'],405);
-        if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile','_wpnonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);
+        if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile_byn','_wpnonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);
         $user=get_current_user_id();$intent=Auth::value('intent')?:'submit';
         if (!in_array($intent,['draft','submit','hide'],true)) wp_send_json_error(['message'=>'Неизвестное действие.'],422);
         $raw=[];foreach(['title','description','education','experience','rate','photo_id','google_meet','zoom','telegram','native','certificates','certificate_url','video'] as $key) $raw[$key]=Auth::value($key);
@@ -270,7 +270,7 @@ final class Profiles {
         $rate=self::rate($id);
         $price=$rate===''?'':(str_ends_with($rate,'.00')?substr($rate,0,-3):$rate);
         $out.='<div class="mv-card-footer">';
-        if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' USD').'">$'.esc_html($price).'</span> <small>/ час</small></div>';
+        if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' BYN').'">'.esc_html($price).' Br</span> <small>/ час</small></div>';
         else $out.='<div class="tutor-price"><small>Цена не указана</small></div>';
         return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a></div></article>';
     }

@@ -28,7 +28,7 @@ final class Schedule {
     public static function form(string $op,string $body): string {
         return '<form class="tcs-schedule" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_schedule"><input type="hidden" name="op" value="'.esc_attr($op).'">'
-            .wp_nonce_field('tcs_schedule','nonce',false,false).$body.'<p role="status" aria-live="polite"></p></form>';
+            .wp_nonce_field('tcs_schedule_byn','nonce',false,false).$body.'<p role="status" aria-live="polite"></p></form>';
     }
 
     public static function dashboard(int $user,string $view='all'): string {
@@ -75,7 +75,7 @@ final class Schedule {
             $other=get_userdata((int)($tutor?$row->student_id:$row->tutor_id));
             $out.='<article id="mv-lesson-'.(int)$row->id.'"><p>'.self::label($row->start_at).' — '.self::label($row->end_at).'</p><p>'
                 .esc_html(($tutor?'Ученик: ':'Репетитор: ').($other?$other->display_name:'Аккаунт удалён')).'</p><p>'
-                .esc_html(Wallet::money((int)$row->price_cents)).' USD · '.esc_html(['scheduled'=>'Запланировано','cancelled'=>'Отменено','completed'=>'Проведено','disputed'=>'Спор'][$row->booking_status]??$row->booking_status)
+                .esc_html(Wallet::money((int)$row->price_cents)).' BYN · '.esc_html(['scheduled'=>'Запланировано','cancelled'=>'Отменено','completed'=>'Проведено','disputed'=>'Спор'][$row->booking_status]??$row->booking_status)
                 .' · '.esc_html(['held'=>'Оплата зарезервирована','released'=>'Начислено репетитору','refunded'=>'Возвращено ученику','unpaid'=>'Без оплаты (ранняя демозапись)'][$row->payment_status]??$row->payment_status).'</p>';
             $out.='<p>Тема: '.esc_html((string)$row->topic).'</p>';
             if (!$tutor && $row->booking_status==='scheduled') {
@@ -126,7 +126,7 @@ final class Schedule {
         return Packages::offer($tutor).'<section class="mv-booking-calendar"><h2>Запись на занятие</h2><p>Выберите свободный час или два соседних. Перед записью проверьте время, тему и оплату.</p>'.Planner::widget('public',$tutor).'</section>';
     }
     public static function handle(): void {
-        if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !check_ajax_referer('tcs_schedule','nonce',false)) wp_send_json_error(['message'=>'Войдите и обновите форму.'],403);
+        if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !check_ajax_referer('tcs_schedule_byn','nonce',false)) wp_send_json_error(['message'=>'Войдите и обновите форму.'],403);
         global $wpdb;$user=get_current_user_id();$op=Auth::value('op');
         try {
             if ($op==='book') $result=Finance::book($user,absint(Auth::value('slot')),absint(Auth::value('hours')),absint(Auth::value('package')),Auth::value('topic'),Auth::value('request'),Auth::value('quote_unit')===''?null:(int)Auth::value('quote_unit'));

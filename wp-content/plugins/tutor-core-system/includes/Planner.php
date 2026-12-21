@@ -12,7 +12,7 @@ final class Planner {
     public static function widget(string $mode,int $tutor=0): string {
         if ($mode==='admin' ? !AdminPanel::allowed() : ($mode!=='public' && (!in_array($mode,['student','tutor'],true) || !Auth::role(get_current_user_id(),$mode)))) return '';
         $config=['mode'=>$mode,'tutor'=>$tutor,'endpoint'=>wp_make_link_relative(admin_url('admin-ajax.php')),
-            'nonce'=>wp_create_nonce('mv_calendar'),'bookingNonce'=>wp_create_nonce('tcs_schedule'),
+            'nonce'=>wp_create_nonce('mv_calendar_byn'),'bookingNonce'=>wp_create_nonce('tcs_schedule_byn'),
             'canBook'=>Auth::role(get_current_user_id(),'student'),'login'=>home_url('/login/'),
             'lessons'=>$mode==='admin'?AdminPanel::url('lessons'):Dashboard::link($mode==='tutor'?'tutor':'student','lessons'),'lessonParam'=>$mode==='admin'?'id':'lesson_id','lessonHash'=>$mode==='admin'?'aw-lesson-':'mv-lesson-'];
         return '<div class="mv-planner" data-planner="'.esc_attr(wp_json_encode($config)).'">'
@@ -59,10 +59,10 @@ final class Planner {
                 $events[]=$event;
             }
             if ($student) {
-                $sources[]=['id'=>0,'unit'=>$rate,'label'=>'Свободный кошелёк · '.Wallet::money($rate).' USD / час','remaining'=>null];
+                $sources[]=['id'=>0,'unit'=>$rate,'label'=>'Свободный кошелёк · '.Wallet::money($rate).' BYN / час','remaining'=>null];
                 $packages=Database::table('packages');
                 foreach ($wpdb->get_results($wpdb->prepare("SELECT * FROM $packages WHERE student_id=%d AND tutor_id=%d AND status='open' AND remaining_units>0 ORDER BY id",$user,$tutor)) as $pack) {
-                    $sources[]=['id'=>(int)$pack->id,'unit'=>(int)$pack->unit_cents,'remaining'=>(int)$pack->remaining_units,'label'=>'Абонемент №'.(int)$pack->id.' · осталось '.(int)$pack->remaining_units.' · '.Wallet::money((int)$pack->unit_cents).' USD / час'];
+                    $sources[]=['id'=>(int)$pack->id,'unit'=>(int)$pack->unit_cents,'remaining'=>(int)$pack->remaining_units,'label'=>'Абонемент №'.(int)$pack->id.' · осталось '.(int)$pack->remaining_units.' · '.Wallet::money((int)$pack->unit_cents).' BYN / час'];
                 }
             }
         } else {
@@ -74,7 +74,7 @@ final class Planner {
                 $title=$person?$person->display_name:($mode!=='student'?'Ученик':'Преподаватель');
                 $event=self::event($row,$row->booking_status,$title,0);
                 $event['booking']=(int)$row->id;$event['topic']=(string)$row->topic;
-                $event['price']=Wallet::money((int)$row->price_cents).' USD';$events[]=$event;
+                $event['price']=Wallet::money((int)$row->price_cents).' BYN';$events[]=$event;
             }
         }
         return ['events'=>$events,'sources'=>$sources,'now'=>gmdate('Y-m-d\TH:i:s\Z')];
@@ -115,7 +115,7 @@ final class Planner {
     }
 
     public static function handle(): void {
-        if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !check_ajax_referer('mv_calendar','nonce',false)) wp_send_json_error(['message'=>'Обновите календарь и повторите действие.'],403);
+        if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !check_ajax_referer('mv_calendar_byn','nonce',false)) wp_send_json_error(['message'=>'Обновите календарь и повторите действие.'],403);
         try {
             $op=Auth::value('op');
             if ($op==='feed') $result=self::feed(Auth::value('mode'),absint(Auth::value('tutor')),Auth::value('from'),Auth::value('until'));

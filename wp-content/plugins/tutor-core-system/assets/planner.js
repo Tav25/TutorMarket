@@ -10,7 +10,7 @@
     const monday = date => plusDay(localDay(date),-(date.getDay()+6)%7);
     const fmt = (date,options) => new Intl.DateTimeFormat('ru-RU',options).format(date);
     const clock = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
-    const money = cents => (cents/100).toFixed(2)+' USD';
+    const money = cents => (cents/100).toFixed(2)+' BYN';
     const overlaps = (a,b) => +a.start < +b.end && +a.end > +b.start;
     const uuid = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]%16;return (c==='x'?r:(r&3|8)).toString(16);});
     function el(tag,className,text) {

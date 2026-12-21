@@ -21,11 +21,11 @@ final class Wallet {
 
     public static function topup(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте форму пополнения.'],405);
-        if (!check_ajax_referer('tcs_wallet','nonce',false) || !Auth::role(get_current_user_id(),'student')) wp_send_json_error(['message'=>'Войдите под аккаунтом ученика и обновите страницу.'],403);
+        if (!check_ajax_referer('tcs_wallet_byn','nonce',false) || !Auth::role(get_current_user_id(),'student')) wp_send_json_error(['message'=>'Войдите под аккаунтом ученика и обновите страницу.'],403);
         try {
             $user=get_current_user_id();
             $amount=self::cents(Auth::value('amount'));
-            if ($amount<1 || $amount>1000000) throw new \RuntimeException('Сумма пополнения — от 0,01 до 10 000 USD.');
+            if ($amount<1 || $amount>3000000) throw new \RuntimeException('Сумма пополнения — от 0,01 до 30 000 BYN.');
             $request=Auth::value('request');
             if (!preg_match('/^[a-f0-9-]{36}$/D',$request)) throw new \RuntimeException('Обновите форму пополнения.');
             Finance::topup($user,$amount,$request);
@@ -39,13 +39,13 @@ final class Wallet {
         $student=Auth::role($user,'student');$role=$student?'student':'tutor';
         if (!Dashboard::allowed($user,$role)) return '<p>Нет доступа к кошельку.</p>';
         global $wpdb;$j=Database::table('wallet_transactions');$summary=Dashboard::summary($user,$role);
-        $items=[[$student?'Свободно, USD':'Заработано, USD',$summary['available'],$student?'Доступно для новых записей':'Начислено за проведённые занятия']];
-        if ($student) $items[]=['В абонементах, USD',$summary['packages'],'Неиспользованный оплаченный остаток'];
-        $items[]=['В резерве, USD',$summary['held'],'В том числе спорные: '.$summary['disputed'].' USD'];
+        $items=[[$student?'Свободно, BYN':'Заработано, BYN',$summary['available'],$student?'Доступно для новых записей':'Начислено за проведённые занятия']];
+        if ($student) $items[]=['В абонементах, BYN',$summary['packages'],'Неиспользованный оплаченный остаток'];
+        $items[]=['В резерве, BYN',$summary['held'],'В том числе спорные: '.$summary['disputed'].' BYN'];
         $out='<section><h2>'.($student?'Мой кошелёк':'Заработок и ожидаемые начисления').'</h2><p>Учебные средства. Реальные платежи не выполняются.</p>'.Dashboard::stats($items);
         if ($student) $out.='<form class="tcs-wallet" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_wallet"><input type="hidden" name="request" value="'.esc_attr(wp_generate_uuid4()).'">'
-            .wp_nonce_field('tcs_wallet','nonce',false,false).'<label>Сумма, USD <input name="amount" type="number" min="0.01" max="10000" step="0.01" value="100" required></label> <button>Пополнить демобаланс</button><p role="status" aria-live="polite"></p></form>';
+            .wp_nonce_field('tcs_wallet_byn','nonce',false,false).'<label>Сумма, BYN <input name="amount" type="number" min="0.01" max="30000" step="0.01" value="300" required></label> <button>Пополнить демобаланс</button><p role="status" aria-live="polite"></p></form>';
         $type=isset($_GET['operation_type'])&&is_string($_GET['operation_type'])?sanitize_key($_GET['operation_type']):'';
         $types=[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','refund'=>'Возвраты','release'=>'Начисления','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Исправление начисления'];
         if (!isset($types[$type])) $type='';
@@ -60,7 +60,7 @@ final class Wallet {
         $out.='</select></label><button>Показать</button></form>';
         if (!$rows) $out.='<p>Операций пока нет.</p>';
         else {
-            $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата</th><th>Операция</th><th>Перевод, USD</th><th>Свободный остаток, USD</th></tr></thead><tbody>';
+            $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата</th><th>Операция</th><th>Перевод, BYN</th><th>Свободный остаток, BYN</th></tr></thead><tbody>';
             foreach ($rows as $row) {
                 $date=Calendar::time($row->created_at);
                 $label=['topup'=>'Демопополнение','hold'=>'Резерв за занятие','refund'=>'Возврат за занятие','release'=>'Начисление за занятие','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Обратный перевод'][$row->entry_type]??'Операция';

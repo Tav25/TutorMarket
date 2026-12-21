@@ -38,7 +38,7 @@ foreach ([0,10,99] as $actor) {
 $GLOBALS['actor']=20;$_GET=['student_tab'=>'profile','user_id'=>'10'];
 $html=StudentDashboard::render(20);
 check(str_contains($html,'user20@example.invalid')&&!str_contains($html,'user10@example.invalid'),'profile shows signed-in student regardless of requested user id');
-$_GET=['student_tab'=>'packages'];$html=StudentDashboard::render(20);check(str_contains($html,'4 из 5')&&str_contains($html,'76.00 USD'),'package section shows owned unused paid remainder');
+$_GET=['student_tab'=>'packages'];$html=StudentDashboard::render(20);check(str_contains($html,'4 из 5')&&str_contains($html,'76.00 BYN'),'package section shows owned unused paid remainder');
 $_GET=['student_tab'=>'unknown'];check(str_contains(StudentDashboard::render(20),'Следующий шаг к свободной речи'),'unknown student tab falls back to overview');
 $GLOBALS['cabinet_next']=(object)['id'=>88,'student_id'=>20,'tutor_id'=>10,'start_at'=>'2030-12-03 12:00:00','end_at'=>'2030-12-03 13:00:00','booking_status'=>'scheduled','price_cents'=>1900,'topic'=>'Разговорная практика'];
 update_user_meta(10,'_tcs_meetings',['google_meet'=>'https://meet.google.com/abc-defg-hij']);
@@ -54,7 +54,7 @@ $_GET=['student_tab'=>'finance','operation_type'=>'refund','operation_page'=>'2'
 check(str_contains($html,'Страницы операций')&&str_contains($html,'value="student_tab"')===false&&str_contains($html,'name="student_tab" value="finance"'),'operation pagination retains finance route');
 $queries=$GLOBALS['wpdb']->args;check((bool)array_filter($queries,static fn($q)=>str_contains($q[0],'entry_type=%s')&&in_array('refund',$q[1],true)),'operation filter reaches query');
 $GLOBALS['actor']=10;$_GET=[];$summary=Dashboard::summary(10,'tutor');check($summary['packages']==='0.00','tutor has no student package money bucket');
-check(str_contains(TutorDashboard::render(10),'Заработано, USD'),'tutor overview distinguishes earnings from expected payments');
+check(str_contains(TutorDashboard::render(10),'Заработано, BYN'),'tutor overview distinguishes earnings from expected payments');
 foreach (['overview','schedule','lessons','finance','profile'] as $tab)renderPreview('cabinet-tutor-'.$tab,'page-dashboard.php',get_post(3),10,['tutor_tab'=>$tab]);
 // Remove only the contact fixture introduced by this test, then compare persisted state.
 delete_user_meta(10,'_tcs_meetings');

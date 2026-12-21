@@ -84,7 +84,7 @@ final class TutorLessons {
         $out.='</div></div><details class="mv-lesson-details"><summary>Подробнее <span>Занятие №'.$id.'</span></summary><div class="mv-lesson-details-body">';
         $payment=['held'=>'В резерве','released'=>'Начислено вам','refunded'=>'Возвращено ученику','unpaid'=>'Без оплаты: ранняя демозапись'][$row->payment_status]??$row->payment_status;
         $source=$row->payment_status==='unpaid'?'Ранняя демозапись':(!empty($row->package_id)?'Абонемент №'.(int)$row->package_id:'Свободный кошелёк ученика');
-        $out.='<dl class="mv-lesson-finance"><div><dt>Стоимость</dt><dd>'.esc_html(Wallet::money((int)($row->price_cents??0))).' USD</dd></div><div><dt>Оплата</dt><dd>'.esc_html($payment).'</dd></div><div><dt>Источник</dt><dd>'.esc_html($source).'</dd></div></dl><p class="mv-lesson-full-topic"><strong>Тема:</strong> '.esc_html($topic).'</p>';
+        $out.='<dl class="mv-lesson-finance"><div><dt>Стоимость</dt><dd>'.esc_html(Wallet::money((int)($row->price_cents??0))).' BYN</dd></div><div><dt>Оплата</dt><dd>'.esc_html($payment).'</dd></div><div><dt>Источник</dt><dd>'.esc_html($source).'</dd></div></dl><p class="mv-lesson-full-topic"><strong>Тема:</strong> '.esc_html($topic).'</p>';
         if ($scheduled) {
             if (!$past) {
                 if ($meetings) {$out.='<div class="mv-lesson-meetings">';foreach ($meetings as $link) $out.='<a href="'.esc_url($link['url']).'" target="_blank" rel="noopener noreferrer">'.esc_html($link['label']).'</a>';$out.='</div>';}

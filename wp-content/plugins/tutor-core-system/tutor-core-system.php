@@ -2,17 +2,18 @@
 /**
  * Plugin Name: MarleVox Core
  * Description: Functional core of MarleVox.
- * Version: 0.17.4
+ * Version: 0.18.0
  * Requires at least: 6.6
  * Requires PHP: 8.3
  * Text Domain: tutor-core-system
  */
 namespace TutorMarket;
 defined('ABSPATH') || exit;
-const VERSION = '0.17.4';
+const VERSION = '0.18.0';
 const FILE = __FILE__;
 require_once __DIR__ . '/includes/Database.php';
 require_once __DIR__ . '/includes/Finance.php';
+require_once __DIR__ . '/includes/CurrencyMigration.php';
 require_once __DIR__ . '/includes/LegacyImport.php';
 require_once __DIR__ . '/includes/Calendar.php';
 require_once __DIR__ . '/includes/Packages.php';

@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 final class DemoData {
     public const OPTION='tcs_demo_dataset_v1';
     public const TAG='tm-demo-v1';
-    public const HOURLY_RATES=[10,15,18,16,12,20,14,22,17,19,18,22];
+    public const HOURLY_RATES=[30,45,54,48,36,60,42,66,51,57,54,66];
     public const RATE_MIGRATION_OPTION = 'marlevox_demo_rates_version';
     public static function hooks(): void {
         add_action('wp_ajax_tcs_demo_data',[self::class,'handle']);
@@ -24,10 +24,10 @@ final class DemoData {
 
         global $wpdb;
         $complete = true;
-        foreach (self::HOURLY_RATES as $index=>$dollars) {
+        foreach (self::HOURLY_RATES as $index=>$rubles) {
             $user=get_user_by('login',sprintf('tm_demo_tutor_%02d',$index+1));
             if (!$user || get_user_meta($user->ID,'_tcs_demo_batch',true)!==self::TAG || !Auth::role((int)$user->ID,'tutor')) continue;
-            $profile=Profiles::profileId((int)$user->ID);$cents=$dollars*100;$version='affordable-v1:'.$cents;
+            $profile=Profiles::profileId((int)$user->ID);$cents=$rubles*100;$version='affordable-byn-v2:'.$cents;
             if (!$profile || get_post_meta($profile,'_tcs_demo_batch',true)!==self::TAG || get_post_meta($profile,'_mv_demo_rate_version',true)===$version) continue;
             $lock='tcs_profile_'.md5($wpdb->prefix.'|'.$user->ID);
             if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!==1) {
@@ -226,11 +226,11 @@ final class DemoData {
                         if (get_post_meta($id,'_mv_'.$key,true)!==$language[$key]) throw new \RuntimeException('Не удалось заполнить языковые параметры.');
                     }
                     update_post_meta($id,'_mv_adapted','1');
-                    update_post_meta($id, '_mv_demo_rate_version', 'affordable-v1:' . Wallet::cents($row['rate']));
+                    update_post_meta($id, '_mv_demo_rate_version', 'affordable-byn-v2:' . Wallet::cents($row['rate']));
                     if(is_wp_error(wp_set_object_terms($id,[(int)$term['term_id']],'tutor_subject'))) throw new \RuntimeException('Не удалось назначить предмет.');
                 }
                 $events=[];
-                foreach($ids['students'] as $id) foreach([0,1] as $n) $events[]=['user'=>$id,'delta'=>60000,'type'=>'topup','booking'=>0,'at'=>self::date(strtotime($plan['registered_at'].' UTC')+(2+$n*65)*86400),'key'=>'demo:'.self::TAG.':'.$id.':'.$n];
+                foreach($ids['students'] as $id) foreach([0,1] as $n) $events[]=['user'=>$id,'delta'=>180000,'type'=>'topup','booking'=>0,'at'=>self::date(strtotime($plan['registered_at'].' UTC')+(2+$n*65)*86400),'key'=>'demo:'.self::TAG.':'.$id.':'.$n];
                 foreach($plan['bookings'] as $i=>$row) {
                     $student=$ids['students'][$row['student']];$tutor=$ids['tutors'][$row['tutor']];
                     $request=self::TAG.':'.$i;
@@ -252,8 +252,8 @@ final class DemoData {
                 foreach($balances as $id=>$balance) if($wpdb->update(Database::table('wallets'),['balance_cents'=>$balance,'updated_at'=>$plan['now']],['user_id'=>$id])===false) throw new \RuntimeException('Не удалось сохранить демобаланс.');
                 $counts=array_count_values(array_column($plan['bookings'],'booking_status'));
                 $held=array_sum(array_map(static fn($r)=>$r['payment_status']==='held'?Wallet::cents($r['price']):0,$plan['bookings']));
-                if(array_sum($balances)+$held!==50*120000) throw new \RuntimeException('Финансовая сверка не сошлась.');
-                $manifest['summary']=['students'=>50,'tutors'=>12,'bookings'=>count($plan['bookings']),'completed'=>$counts['completed']??0,'cancelled'=>$counts['cancelled']??0,'scheduled'=>$counts['scheduled']??0,'disputed'=>$counts['disputed']??0,'free_slots'=>count($plan['slots']),'journal'=>count($events),'topups_usd'=>'60000.00','held_usd'=>Wallet::money($held),'balances_usd'=>Wallet::money(array_sum($balances))];
+                if(array_sum($balances)+$held!==50*360000) throw new \RuntimeException('Финансовая сверка не сошлась.');
+                $manifest['summary']=['students'=>50,'tutors'=>12,'bookings'=>count($plan['bookings']),'completed'=>$counts['completed']??0,'cancelled'=>$counts['cancelled']??0,'scheduled'=>$counts['scheduled']??0,'disputed'=>$counts['disputed']??0,'free_slots'=>count($plan['slots']),'journal'=>count($events),'topups_byn'=>'180000.00','held_byn'=>Wallet::money($held),'balances_byn'=>Wallet::money(array_sum($balances))];
                 update_option(self::OPTION,$manifest,false);
                 if(get_option(self::OPTION)!==$manifest) throw new \RuntimeException('Не удалось сохранить отметку импорта.');
                 return $manifest;
@@ -320,7 +320,7 @@ final class DemoData {
         if(!current_user_can('manage_options')) return '<p>Нет доступа.</p>';
         $batch=get_option(self::OPTION);$exists=is_array($batch);
         $out='<style>.tcs-demo-form label{display:grid;gap:8px;max-width:360px}.tcs-demo-form input{width:100%;min-width:0}.tcs-demo-form button{max-width:100%;white-space:normal;margin-top:12px}.tcs-demo-form [role=status]{overflow-wrap:anywhere}</style><section class="tm-card"><h2>История активного сайта</h2><p>50 вымышленных учеников и 12 опубликованных анкет репетиторов с растровыми демонстрационными портретами. Загруженные фотографии имеют приоритет. Занятия в прошлом и будущем, отмены, оценки, споры и согласованный журнал демоденег. Реальные письма не отправляются, адреса — example.invalid.</p><p>Даты отсчитываются от момента создания. Существующие аккаунты не меняются. Импорт выполняется только по этой кнопке.</p>';
-        if($exists) { $out.='<p>Текущая сверка USD: '.(Finance::reconcile()['ok']?'сошлась':'есть расхождение').'.</p><h3>Демонабор создан</h3><p>Сводка на момент импорта; текущие занятия и балансы доступны в разделах кабинета.</p><dl>';foreach($batch['summary'] as $key=>$value) $out.='<dt>'.esc_html(['students'=>'Ученики','tutors'=>'Репетиторы','bookings'=>'Всего занятий','completed'=>'Проведено','cancelled'=>'Отменено / возвраты','scheduled'=>'Запланировано / ждёт подтверждения','disputed'=>'Открытые споры','free_slots'=>'Свободные часы','journal'=>'Операции','topups_byn'=>'Пополнения, USD (учебный перенос 1:1)','held_byn'=>'В резерве, USD (учебный перенос 1:1)','balances_byn'=>'Баланс участников, USD (учебный перенос 1:1)','topups_usd'=>'Пополнения, USD','held_usd'=>'В резерве, USD','balances_usd'=>'Баланс участников, USD'][$key]??$key).'</dt><dd>'.esc_html((string)$value).'</dd>';$out.='</dl><p>Логины: tm_demo_student_01 … tm_demo_student_50; tm_demo_tutor_01 … tm_demo_tutor_12. Это обычные участники без прав администратора. Пароль всех созданных учеников и репетиторов: 123456. Существующие аккаунты владельца и администраторов не изменяются.</p>'; }
+        if($exists) { $out.='<p>Текущая сверка BYN: '.(Finance::reconcile()['ok']?'сошлась':'есть расхождение').'.</p><h3>Демонабор создан</h3><p>Сводка на момент импорта; текущие занятия и балансы доступны в разделах кабинета.</p><dl>';foreach($batch['summary'] as $key=>$value) $out.='<dt>'.esc_html(['students'=>'Ученики','tutors'=>'Репетиторы','bookings'=>'Всего занятий','completed'=>'Проведено','cancelled'=>'Отменено / возвраты','scheduled'=>'Запланировано / ждёт подтверждения','disputed'=>'Открытые споры','free_slots'=>'Свободные часы','journal'=>'Операции','topups_byn'=>'Пополнения, BYN','held_byn'=>'В резерве, BYN','balances_byn'=>'Баланс участников, BYN'][$key]??$key).'</dt><dd>'.esc_html((string)$value).'</dd>';$out.='</dl><p>Логины: tm_demo_student_01 … tm_demo_student_50; tm_demo_tutor_01 … tm_demo_tutor_12. Это обычные участники без прав администратора. Пароль всех созданных учеников и репетиторов: 123456. Существующие аккаунты владельца и администраторов не изменяются.</p>'; }
         $out.='<form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="create">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<button>'.($exists?'Проверить: не создавать дубликаты':'Создать демоданные').'</button><p role="status" aria-live="polite" style="white-space:pre-wrap"></p></form></section>';
         if($exists) $out.='<section class="tm-card"><h2>Удаление демонабора</h2><p>Удалятся только записи этого импорта. Если появилась новая активность или аккаунту выданы права администратора, автоматическое удаление будет остановлено.</p><form class="tcs-demo-form" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_demo_data"><input type="hidden" name="operation" value="remove">'.wp_nonce_field('tcs_demo_data','nonce',false,false).'<label>Введите DELETE DEMO <input name="confirmation" required pattern="DELETE DEMO" autocomplete="off"></label><button class="tm-secondary">Удалить демонабор</button><p role="status" aria-live="polite"></p></form></section>';
         return $out.<<<'HTML'

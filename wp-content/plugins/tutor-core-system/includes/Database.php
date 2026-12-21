@@ -3,7 +3,7 @@ namespace TutorMarket;
 defined('ABSPATH') || exit;
 
 final class Database {
-    public const VERSION=2;
+    public const VERSION=3;
     public const TABLES=['wallets','slots','bookings','wallet_transactions','packages','requests'];
     public static function table(string $suffix): string {
         global $wpdb;
@@ -33,7 +33,9 @@ final class Database {
         if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,30)',$lock))!==1) throw new \RuntimeException('Database migration busy');
         try {
             wp_cache_delete('marlevox_schema_version','options');
-            if ((int)get_option('marlevox_schema_version',0)===self::VERSION) return;
+            $current=(int)get_option('marlevox_schema_version',0);
+            if ($current===self::VERSION) return;
+            if ($current===2) {CurrencyMigration::run();return;}
             require_once ABSPATH.'wp-admin/includes/upgrade.php';$charset=$wpdb->get_charset_collate();
             $w=self::table('wallets');$s=self::table('slots');$b=self::table('bookings');$j=self::table('wallet_transactions');$p=self::table('packages');$r=self::table('requests');
             $sql=[
@@ -143,9 +145,9 @@ final class Database {
                 $engine=$wpdb->get_var($wpdb->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s',self::table($suffix)));
                 if (strtoupper((string)$engine)!=='INNODB') throw new \RuntimeException('Required InnoDB table missing');
             }
-            LegacyImport::run();
-            update_option('marlevox_schema_version',self::VERSION,false);
-            update_option('marlevox_currency','USD',false);
+            // A v2 installation already imported its historical TutorMarket data.
+            if ((int)get_option('marlevox_schema_version',0)<2) LegacyImport::run();
+            CurrencyMigration::run();
         } finally {$wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));}
     }
 }
