@@ -35,3 +35,5 @@
 2. Создайте файл `.env` по образцу [`.env.example`](.env.example) и задайте свои пароли для базы.
 3. Выполните `docker compose up -d` и откройте [http://localhost:8080/](http://localhost:8080/).
 4. Завершите установку WordPress, включите плагин **MarleVox Core** в разделе «Плагины» и тему **MarleVox** в разделе «Внешний вид → Темы».
+
+Для доступа к копии на домашнем ПК через роутер см. [настройку Local Docker и KeenDNS](docs/LOCAL-DOCKER.md).

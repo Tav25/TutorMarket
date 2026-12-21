@@ -1,0 +1,6 @@
+# Optional overlay for an existing local export. Requires Compose 2.24.4+.
+services:
+  wordpress:
+    ports: !override
+      - "127.0.0.1:${WP_PORT:-8080}:80"
+      - "${WP_BIND_IP:?Set WP_BIND_IP to the computer LAN IPv4 address}:${WP_PORT:-8080}:80"
