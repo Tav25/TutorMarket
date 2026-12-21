@@ -6,11 +6,27 @@
     try { config = JSON.parse(configNode.dataset.mvMessageConfig); } catch { return; }
     const root = document.querySelector('[data-mv-messenger]');
     const badges = [...document.querySelectorAll('[data-mv-unread]')];
-    const setBadge = number => badges.forEach(b => {
-        b.hidden = !(number > 0);
-        b.textContent = number > 99 ? '99+' : String(number);
-        b.setAttribute('aria-label', 'Непрочитанных сообщений: ' + number);
-    });
+    let previousUnread = 0;
+    const setBadge = number => {
+        if (!Number.isSafeInteger(number) || number < 0) return;
+        const increased = number > previousUnread;
+        previousUnread = number;
+        badges.forEach(b => {
+            const active = number > 0;
+            b.hidden = !active;
+            b.textContent = number > 99 ? '99+' : String(number);
+            b.setAttribute('aria-label', 'Непрочитанных сообщений: ' + number);
+            b.closest('a')?.classList.toggle('mv-msg-has-unread',active);
+            if (!active || increased) b.classList.remove('mv-msg-pulse');
+            if (increased) {
+                void b.offsetWidth; // restart even when another message arrives during the animation
+                b.classList.add('mv-msg-pulse');
+            }
+        });
+    };
+    badges.forEach(b => b.addEventListener('animationend',e=>{
+        if(e.animationName==='mv-msg-notify') b.classList.remove('mv-msg-pulse');
+    }));
     let expired = false;
     const api = async (action, data = {}) => {
         const response = await fetch(config.url, {

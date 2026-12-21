@@ -5,7 +5,7 @@ const php=fs.readFileSync(path.join(plugin,'includes/Messenger.php'),'utf8');
 const markup=php.split("return '<div class=\"mv-messenger\"")[1].split("</noscript></div>';")[0];
 const source=fs.readFileSync(path.join(plugin,'assets/messenger.js'),'utf8');
 const css=['assets/tutor-dashboard.css','assets/messenger.css'].map(p=>fs.readFileSync(path.join(plugin,p),'utf8')).join('\n');
-const themeCss=fs.readFileSync(path.join(theme,'style.css'),'utf8');
+const themeCss=fs.readFileSync(path.join(theme,'style.css'),'utf8')+'\n'+fs.readFileSync(path.join(theme,'assets/tutor-workspace.css'),'utf8');
 const state=[],events=[{id:1,key:'0:1',kind:0,event:true,title:'Забронировано занятие',created_at:'2026-01-01T10:00:00Z',price:'45.00 BYN',start_at:'2026-01-02T10:00:00Z',end_at:'2026-01-02T11:00:00Z'}],people={1:{id:1,name:'Алина Ветрова',role:'student',photo:''},2:{id:2,name:'Елена Соколова',role:'tutor',photo:'',profile_url:'/tutor/elena/',languages:['Английский']}};
 const now=()=>new Date().toISOString();
 let failFirst=false;
@@ -40,7 +40,7 @@ async function main(){
      await route.fulfill({contentType:'application/json',body:JSON.stringify(result)});return;
     }
     const html='<div class="mv-messenger"'+markup.replace("'.$peer.'",String(peer)).replace("'.self::role($user).'",user===1?'student':'tutor').replace(/placeholder="[^"]*"/,'placeholder="Поиск"')+'</noscript></div>';
-    await route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+themeCss+'\n'+css+'</style><body><main class="container"><div class="tcs-tutor-shell"><aside class="tcs-tutor-sidebar"><nav><a>Обзор</a><a aria-current="page">Сообщения <span class="mv-msg-count" data-mv-unread hidden></span></a></nav></aside><div class="tcs-tutor-content"><h1>Сообщения</h1>'+html+'</div></div></main><span hidden data-mv-message-config=\'{"url":"/api","nonce":"test"}\'></span><script>'+source+'</script></body></html>'});
+    await route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+themeCss+'\n'+css+'</style><body><main class="container tm-tutor-workspace"><div class="tcs-tutor-shell"><aside class="tcs-tutor-sidebar"><nav><a>Обзор</a><a>Сообщения <span class="mv-msg-count" data-mv-unread hidden></span></a></nav></aside><div class="tcs-tutor-content"><h1>Сообщения</h1>'+html+'</div></div></main><span hidden data-mv-message-config=\'{"url":"/api","nonce":"test"}\'></span><script>'+source+'</script></body></html>'});
    });
    await p.goto('https://mv.test/dashboard/');return p;
   }
@@ -75,10 +75,17 @@ async function main(){
   console.log('PASS browser: retry is idempotent and HTML remains literal text');
   const tutor=await page(2,390,0);
   await tutor.locator('.mv-msg-dialog').waitFor();
+  const badge=tutor.locator('[data-mv-unread]');
+  await badge.waitFor({state:'visible'});
+  assert.equal(await badge.innerText(),'1');
+  assert.equal(await badge.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 219, 89)');
+  assert.equal(await badge.evaluate(e=>e.closest('a').classList.contains('mv-msg-has-unread')),true);
   assert.equal(await tutor.locator('[data-msg-thread]').isVisible(),false);
   await tutor.locator('.mv-msg-dialog').click();
   await tutor.locator('[data-msg-form]').waitFor({state:'visible'});
   await tutor.locator('.mv-msg-body').filter({hasText:'Когда урок?'}).waitFor();
+  await badge.waitFor({state:'hidden'});
+  assert.equal(await badge.evaluate(e=>e.closest('a').classList.contains('mv-msg-has-unread')),false);
   await tutor.locator('textarea').fill('Завтра в 17:00.');
   await tutor.getByRole('button',{name:'Отправить'}).click();
   await student.locator('.mv-msg-body').filter({hasText:'Завтра в 17:00.'}).waitFor({timeout:15000});
