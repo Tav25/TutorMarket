@@ -272,7 +272,7 @@ final class Profiles {
         $out.='<div class="mv-card-footer">';
         if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' BYN').'">'.esc_html($price).' Br</span> <small>/ час</small></div>';
         else $out.='<div class="tutor-price"><small>Цена не указана</small></div>';
-        return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a></div></article>';
+        return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a>'.(class_exists(Messenger::class)?Messenger::button((int)$post->post_author):'').'</div></article>';
     }
 
     public static function catalog(): string {

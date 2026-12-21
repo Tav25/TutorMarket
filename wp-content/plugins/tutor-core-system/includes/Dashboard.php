@@ -10,6 +10,7 @@ final class Dashboard {
         return add_query_arg(array_merge([$role.'_tab'=>$tab],$args),home_url('/dashboard/'));
     }
     public static function icon(string $name): string {
+        if ($name==='messages') return '<span class="mv-msg-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-3.1A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 10h7M9 13h5"/></svg></span>';
         if (!in_array($name,['brand','overview','schedule','lessons','finance','profile','site','catalog','logout'],true)) return '';
         return '<img class="tcs-icon" src="'.esc_url(plugins_url('assets/icon-'.$name.'.png',dirname(__DIR__).'/tutor-core-system.php')).'" width="20" height="20" alt="" aria-hidden="true">';
     }
@@ -24,9 +25,9 @@ final class Dashboard {
         $out='<style>'.file_get_contents(dirname(__DIR__).'/assets/tutor-dashboard.css').'</style><div class="tcs-tutor-shell mv-'.$role.'-shell"><aside class="tcs-tutor-sidebar">'
             .'<a class="tcs-workspace-brand" href="'.esc_url(self::link($role,'overview')).'">'.self::icon('brand').'<span>ЛингВокс</span></a>'
             .'<div class="tcs-tutor-identity">'.($photo?:'<span class="tcs-cabinet-initial" aria-hidden="true">'.esc_html($initial).'</span>').'<div><strong>'.esc_html($name).'</strong><small>'.($role==='student'?'Кабинет ученика':'Кабинет репетитора').'</small></div></div><nav aria-label="Разделы личного кабинета">';
-        foreach ($tabs as $key=>$label) $out.='<a href="'.esc_url(self::link($role,$key)).'" '.($key===$tab?'aria-current="page"':'').'>'.self::icon($key==='packages'?'lessons':$key).'<span>'.esc_html($label).'</span></a>';
+        foreach ($tabs as $key=>$label) $out.='<a href="'.esc_url(self::link($role,$key)).'" '.($key===$tab?'aria-current="page"':'').'>'.self::icon($key==='packages'?'lessons':$key) .'<span>'.esc_html($label).'</span>'.($key==='messages'?'<span data-mv-unread class="mv-msg-count" hidden></span>':'').'</a>';
         $out.='</nav><div class="tcs-sidebar-bottom"><a href="'.esc_url(home_url('/')).'">'.self::icon('site').'<span>На сайт</span></a><a href="'.esc_url(home_url('/tutors/')).'">'.self::icon('catalog').'<span>Выбрать преподавателя</span></a><a href="'.esc_url(wp_logout_url(home_url('/login/'))).'">'.self::icon('logout').'<span>Выйти</span></a><small>ЛингВокс '.esc_html(VERSION).'</small></div></aside><div class="tcs-tutor-content" id="tcs-workspace-content"><header class="tcs-workspace-top"><h1>'.esc_html($tabs[$tab]).'</h1><span data-local-zone>Время UTC</span></header>';
-        return $out.$body.'</div></div>'.Calendar::script();
+        return $out.$body.'</div></div>'.Calendar::script().(class_exists(Messenger::class)&&Messenger::role($user)!==''?Messenger::assets():'');
     }
     public static function summary(int $user,string $role): array {
         if (!self::allowed($user,$role)) return [];

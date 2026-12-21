@@ -119,3 +119,8 @@ h1,.section-heading h2,.teacher-cta h2,.article-card h3,.article-prose h2,.page-
 }
 .hero h1,.article-header h1,.article-card h3{letter-spacing:-.015em}
 strong,b{font-weight:600}
+
+/* Private messaging entry points. */
+.mv-tutor-card .button.mv-message-link,.profile-aside .button.mv-message-link{display:flex;align-items:center;justify-content:center;width:100%;margin:0;padding:12px 14px;min-height:44px;border:1px solid var(--purple);border-radius:12px;background:transparent;color:var(--purple);font-size:14px;font-weight:600;text-align:center}
+.profile-aside .button.mv-message-link{margin-top:10px}
+.mv-tutor-card .button.mv-message-link:hover,.profile-aside .button.mv-message-link:hover{background:#f2ecff;color:var(--purple-dark)}

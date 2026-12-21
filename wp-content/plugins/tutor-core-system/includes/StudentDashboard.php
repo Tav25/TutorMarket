@@ -5,10 +5,10 @@ defined('ABSPATH') || exit;
 final class StudentDashboard {
     public static function render(int $user): string {
         if (!Dashboard::allowed($user,'student')) return '<p>Нет доступа к кабинету ученика.</p>';
-        $tabs=['overview'=>'Обзор','lessons'=>'Мои занятия','packages'=>'Абонементы','finance'=>'Кошелёк','profile'=>'Мой профиль'];
+        $tabs=['overview'=>'Обзор','lessons'=>'Мои занятия','packages'=>'Абонементы','messages'=>'Сообщения','finance'=>'Кошелёк','profile'=>'Мой профиль'];
         $tab=isset($_GET['student_tab'])&&is_string($_GET['student_tab'])?sanitize_key($_GET['student_tab']):'overview';
         if (!isset($tabs[$tab])) $tab='overview';
-        $body=match($tab){'lessons'=>Schedule::dashboard($user,'lessons'),'packages'=>self::packages($user),'finance'=>Wallet::dashboard($user),'profile'=>self::profile($user),default=>self::overview($user)};
+        $body=match($tab){'messages'=>class_exists(Messenger::class)?Messenger::render($user):'<p>Сообщения недоступны.</p>','lessons'=>Schedule::dashboard($user,'lessons'),'packages'=>self::packages($user),'finance'=>Wallet::dashboard($user),'profile'=>self::profile($user),default=>self::overview($user)};
         return Dashboard::frame($user,'student',$tabs,$tab,$body);
     }
     private static function overview(int $user): string {

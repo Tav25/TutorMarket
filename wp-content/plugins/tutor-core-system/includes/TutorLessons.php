@@ -72,7 +72,7 @@ final class TutorLessons {
         $topic=trim((string)($row->topic??''))?:'Тема не указана';$meetings=$scheduled?self::meetings($user):[];
         $out='<article class="mv-lesson-card" id="mv-lesson-'.$id.'" data-lesson-start="'.esc_attr(str_replace(' ','T',$row->start_at).'Z').'" data-lesson-end="'.esc_attr(str_replace(' ','T',$row->end_at).'Z').'">';
         $out.='<div class="mv-lesson-main"><div class="mv-lesson-time"><div>'.self::clock($row->start_at).'<span aria-hidden="true">–</span>'.self::clock($row->end_at).'</div><small>'.esc_html($durationLabel).'</small><small data-lesson-end-day hidden></small></div>';
-        $out.='<div class="mv-lesson-person"><p class="mv-lesson-caption">Ученик</p><h4>'.esc_html($name).'</h4><p class="mv-lesson-topic" title="'.esc_attr($topic).'">'.esc_html($topic).'</p></div>';
+        $out.='<div class="mv-lesson-person"><p class="mv-lesson-caption">Ученик</p><h4>'.esc_html($name).'</h4><p class="mv-lesson-topic" title="'.esc_attr($topic).'">'.esc_html($topic).'</p>'.(class_exists(Messenger::class)&&$student?'<a class="mv-lesson-message" href="'.esc_url(Messenger::link('tutor',(int)$student->ID)).'">Написать ученику</a>':'').'</div>';
         $out.='<div class="mv-lesson-side"><span class="mv-lesson-status mv-status-'.esc_attr($state).'">'.esc_html($label).'</span>';
         if ($scheduled&&$past&&!$confirmed) $out.=Schedule::form('confirm','<input type="hidden" name="booking" value="'.$id.'"><button>Подтвердить проведение</button>');
         elseif ($scheduled&&!$past) {

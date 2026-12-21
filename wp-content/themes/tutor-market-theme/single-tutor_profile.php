@@ -11,6 +11,6 @@
         </section><?php endif; ?>
         <div class="tm-entry"><?php the_content(); ?></div>
     </article>
-    <aside class="profile-aside"><p class="eyebrow">Занятия онлайн</p><h2><?php echo esc_html(\TutorMarket\Profiles::rate((int)$current->ID)); ?> BYN <small>/ час</small></h2><p>Свободное время и запись находятся в анкете. Для записи войдите под аккаунтом ученика.</p><a class="button" href="<?php echo esc_url(is_user_logged_in()?home_url('/dashboard/'):home_url('/login/')); ?>"><?php echo is_user_logged_in()?'В личный кабинет':'Войти в аккаунт'; ?></a></aside>
+    <aside class="profile-aside"><p class="eyebrow">Занятия онлайн</p><h2><?php echo esc_html(\TutorMarket\Profiles::rate((int)$current->ID)); ?> BYN <small>/ час</small></h2><p>Свободное время и запись находятся в анкете. Для записи войдите под аккаунтом ученика.</p><a class="button" href="<?php echo esc_url(is_user_logged_in()?home_url('/dashboard/'):home_url('/login/')); ?>"><?php echo is_user_logged_in()?'В личный кабинет':'Войти в аккаунт'; ?></a><?php if (class_exists(\TutorMarket\Messenger::class)) echo \TutorMarket\Messenger::button((int)$current->post_author); ?></aside>
 </div>
 <?php endwhile; get_footer(); ?>

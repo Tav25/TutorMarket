@@ -5,10 +5,10 @@ defined('ABSPATH') || exit;
 final class TutorDashboard {
     public static function render(int $user): string {
         if (!Dashboard::allowed($user,'tutor')) return '<p>Нет доступа к кабинету репетитора.</p>';
-        $tabs=['overview'=>'Обзор','schedule'=>'Расписание','lessons'=>'Занятия','finance'=>'Финансы','profile'=>'Моя анкета'];
+        $tabs=['overview'=>'Обзор','schedule'=>'Расписание','lessons'=>'Занятия','messages'=>'Сообщения','finance'=>'Финансы','profile'=>'Моя анкета'];
         $tab=isset($_GET['tutor_tab'])&&is_string($_GET['tutor_tab'])?sanitize_key($_GET['tutor_tab']):'overview';
         if (!isset($tabs[$tab])) $tab='overview';
-        $body=match($tab){'profile'=>Profiles::editForm(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
+        $body=match($tab){'messages'=>class_exists(Messenger::class)?Messenger::render($user):'<p>Сообщения недоступны.</p>','profile'=>Profiles::editForm(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
         return Dashboard::frame($user,'tutor',$tabs,$tab,$body);
     }
     private static function date(string $value): string {

@@ -78,6 +78,7 @@ final class Schedule {
                 .esc_html(Wallet::money((int)$row->price_cents)).' BYN · '.esc_html(['scheduled'=>'Запланировано','cancelled'=>'Отменено','completed'=>'Проведено','disputed'=>'Спор'][$row->booking_status]??$row->booking_status)
                 .' · '.esc_html(['held'=>'Оплата зарезервирована','released'=>'Начислено репетитору','refunded'=>'Возвращено ученику','unpaid'=>'Без оплаты (ранняя демозапись)'][$row->payment_status]??$row->payment_status).'</p>';
             $out.='<p>Тема: '.esc_html((string)$row->topic).'</p>';
+            if (class_exists(Messenger::class) && $other) $out.='<p><a class="tcs-inline-button" href="'.esc_url(Messenger::link($role,(int)$other->ID)).'">Написать сообщение →</a></p>';
             if (!$tutor && $row->booking_status==='scheduled') {
                 $links=get_user_meta((int)$row->tutor_id,'_tcs_meetings',true);
                 foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$name) {
