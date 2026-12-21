@@ -5,7 +5,7 @@ $subjects=\TutorMarket\LanguageProfiles::terms();
     <div class="container hero-grid">
         <div class="hero-copy">
             <p class="eyebrow">ЛингВокс · иностранные языки онлайн</p>
-            <h1>Новый язык —<br> <em>Новая свобода говорить.</em></h1>
+            <h1>Новый язык —<br> <em>новая свобода.</em></h1>
             <p class="hero-description">Для путешествий, работы и общения. Найдите преподавателя, с которым будет комфортно говорить, задавать вопросы и двигаться к своей цели.</p>
             <form class="subject-search" action="<?php echo esc_url(home_url('/tutors/')); ?>" method="get">
                 <label><span class="visually-hidden">Выберите язык</span><select name="subject"><option value="0">Какой язык изучаем?</option><?php foreach ($subjects as $term): ?><option value="<?php echo (int)$term->term_id; ?>"><?php echo esc_html($term->name); ?></option><?php endforeach; ?></select></label>

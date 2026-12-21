@@ -34,6 +34,7 @@ final class Core {
         add_action('init', [Profiles::class,'register']);
         Auth::roles();
         DemoData::hooks();
+        DefenseData::hooks();
         Packages::hooks();
         Planner::hooks();
         Messenger::hooks();
