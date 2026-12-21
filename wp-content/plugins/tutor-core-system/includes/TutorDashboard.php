@@ -30,7 +30,7 @@ final class TutorDashboard {
         $out='<div class="tcs-overview-heading"><p class="tcs-kicker">Ваш учебный день</p><h2>Всё важное — под рукой</h2><p>Ближайшая встреча, состояние анкеты и результаты занятий.</p></div><div class="tcs-stats">';
         foreach ([
             ['Проведено занятий',(string)$completed,'За всё время'],
-            ['Заработано, BYN',(string)($income??'0.00'),'Средства за завершённые занятия'],
+            ['Доступно к выводу, BYN',(string)($income??'0.00'),'Свободные начисления после возвратов и выводов'],
             ['Ожидает за занятия, BYN',(string)($held??'0.00'),'Из них спорные: '.$summary['disputed'].' BYN'],
             ['Ваш рейтинг',$rating?number_format($rating['average'],1,',','').' / 5':'—',$rating?'Оценок: '.$rating['votes']:'Пока нет оценок']
         ] as [$label,$value,$hint]) $out.='<article class="tcs-stat"><p>'.esc_html($label).'</p><strong>'.esc_html($value).'</strong><small>'.esc_html($hint).'</small></article>';

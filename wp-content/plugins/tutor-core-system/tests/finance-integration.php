@@ -91,4 +91,15 @@ check_mv(money_mv($s1)===$before,'price tampering never changes wallet');
 $earned=money_mv($t2);$five=Finance::buy($s1,$t2,5,'direct','full-five')['package'];$again=Finance::buy($s1,$t2,5,'direct','full-five');check_mv($again['package']===$five,'repeated package purchase returns same package');
 for($i=0;$i<5;$i++){act_mv($s1);$lesson=Finance::book($s1,slot_mv($t2),1,$five,'Практика','full-five-'.$i)['booking'];past_mv($lesson);act_mv($t2);Finance::change($lesson,'confirm',$t2);act_mv($s1);Finance::change($lesson,'confirm',$s1);}
 check_mv(money_mv($t2)-$earned===9500&&(int)$wpdb->get_var('SELECT remaining_units FROM '.Database::table('packages').' WHERE id='.$five)===0,'all five discounted lessons pay tutor exactly 95 BYN');
+$before=money_mv($t2);$audit=Finance::reconcile();
+act_mv($s1);no_mv(fn()=>Finance::withdraw($s1,100,'student-withdraw'),'student cannot withdraw from tutor flow');
+act_mv($t1);no_mv(fn()=>Finance::withdraw($t2,100,'foreign-withdraw'),'tutor cannot withdraw from another account');
+act_mv($t2);no_mv(fn()=>Finance::withdraw($t2,0,'zero-withdraw'),'zero withdrawal rejected');
+no_mv(fn()=>Finance::withdraw($t2,$before+1,'excess-withdraw'),'withdrawal cannot exceed available balance');
+Finance::withdraw($t2,1500,'withdraw-test');Finance::withdraw($t2,1500,'withdraw-test');
+check_mv(money_mv($t2)===$before-1500&&Finance::reconcile()['withdrawals']===$audit['withdrawals']+1500,'withdrawal debits once and reconciles external outflow');
+no_mv(fn()=>Finance::withdraw($t2,1600,'withdraw-test'),'changed withdrawal replay rejected');
+check_mv(money_mv($t2)===$before-1500,'rejected withdrawal leaves balance intact');
+$j=Database::table('wallet_transactions');
+check_mv((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $j WHERE user_id=%d AND entry_type='withdrawal' AND amount_cents=1500 AND delta_cents=-1500",$t2))===1,'journal records one debit with correct sign');
 echo "ALL ACCEPTANCE SCENARIOS PASSED\n";

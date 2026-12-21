@@ -54,7 +54,15 @@ $_GET=['student_tab'=>'finance','operation_type'=>'refund','operation_page'=>'2'
 check(str_contains($html,'Страницы операций')&&str_contains($html,'value="student_tab"')===false&&str_contains($html,'name="student_tab" value="finance"'),'operation pagination retains finance route');
 $queries=$GLOBALS['wpdb']->args;check((bool)array_filter($queries,static fn($q)=>str_contains($q[0],'entry_type=%s')&&in_array('refund',$q[1],true)),'operation filter reaches query');
 $GLOBALS['actor']=10;$_GET=[];$summary=Dashboard::summary(10,'tutor');check($summary['packages']==='0.00','tutor has no student package money bucket');
-check(str_contains(TutorDashboard::render(10),'Заработано, BYN'),'tutor overview distinguishes earnings from expected payments');
+check(str_contains(TutorDashboard::render(10),'Доступно к выводу, BYN'),'tutor overview distinguishes earnings from expected payments');
+$_GET=['tutor_tab'=>'finance','operation_type'=>'refund'];$html=TutorDashboard::render(10);
+foreach (['topup','hold','package_buy','package_refund'] as $type) check(!str_contains($html,'<option value="'.$type.'"'),'student operation absent from tutor filter: '.$type);
+foreach (['release','refund','withdrawal'] as $type) check(str_contains($html,'<option value="'.$type.'"'),'tutor operation present: '.$type);
+check(str_contains($html,'name="action" value="tcs_wallet_withdraw"')&&str_contains($html,'max="100.00"'),'tutor withdrawal form capped by available wallet');
+check((bool)array_filter($GLOBALS['wpdb']->args,static fn($q)=>str_contains($q[0],"entry_type IN ('refund','reversal')")&&str_contains($q[0],'tutor_id=%d')),'tutor refund filter combines refunds and reversed earnings for own lessons');
+$_GET=['student_tab'=>'finance'];$GLOBALS['actor']=20;$html=StudentDashboard::render(20);
+check(str_contains($html,'<option value="topup"')&&!str_contains($html,'<option value="withdrawal"'),'student filter unchanged');
+$GLOBALS['actor']=10;$_GET=[];
 foreach (['overview','schedule','lessons','finance','profile'] as $tab)renderPreview('cabinet-tutor-'.$tab,'page-dashboard.php',get_post(3),10,['tutor_tab'=>$tab]);
 // Remove only the contact fixture introduced by this test, then compare persisted state.
 delete_user_meta(10,'_tcs_meetings');

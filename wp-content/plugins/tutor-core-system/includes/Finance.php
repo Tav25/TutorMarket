@@ -65,6 +65,15 @@ final class Finance {
             return ['amount'=>$amount];
         });
     }
+    /** Training-only payout of the tutor's own available balance. */
+    public static function withdraw(int $user,int $amount,string $key): array {
+        if ($user!==get_current_user_id() || !Auth::role($user,'tutor') || user_can($user,'manage_options') || user_can($user,'tcs_manage')) throw new \RuntimeException('Действие доступно преподавателю.');
+        if ($amount<1 || $amount>3000000) throw new \RuntimeException('Вывод — от 0,01 до 30 000 BYN.');
+        return self::request($user,0,'withdrawal',$key,[$amount],static function($prefix) use ($user,$amount) {
+            self::move('wallet:'.$user,'external:withdrawal',$amount,$prefix.':0','withdrawal',$user,0,0,'Учебный вывод средств, без реального платежа');
+            return ['amount'=>$amount];
+        });
+    }
     public static function buy(int $student,int $tutor,int $quantity,string $source,string $key,?int $quotedTotal=null): array {
         self::student($student);if (!in_array($source,['wallet','direct'],true)) throw new \RuntimeException('Выберите источник оплаты.');
         return self::request($student,$tutor,'buy',$key,[$tutor,$quantity,$source,$quotedTotal],static function($prefix) use ($student,$tutor,$quantity,$source,$quotedTotal) {
@@ -222,6 +231,7 @@ final class Finance {
         $packages=(int)$wpdb->get_var("SELECT COALESCE(SUM(remaining_units*unit_cents),0) FROM $p");
         $reserves=(int)$wpdb->get_var("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE payment_status='held'");
         $topups=(int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE from_account LIKE 'external:%'");
-        return ['wallets'=>$wallets,'packages'=>$packages,'reserves'=>$reserves,'topups'=>$topups,'ok'=>$wallets+$packages+$reserves===$topups];
+        $withdrawals=(int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE entry_type='withdrawal' AND to_account='external:withdrawal'");
+        return ['wallets'=>$wallets,'packages'=>$packages,'reserves'=>$reserves,'topups'=>$topups,'withdrawals'=>$withdrawals,'ok'=>$wallets+$packages+$reserves===$topups-$withdrawals];
     }
 }

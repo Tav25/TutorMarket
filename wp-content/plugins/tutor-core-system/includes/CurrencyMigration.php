@@ -90,7 +90,7 @@ final class CurrencyMigration {
                 }
                 $after=Finance::reconcile();
                 if (!$after['ok']) throw new \RuntimeException('Ledger does not reconcile after BYN migration');
-                foreach (['wallets','packages','reserves','topups'] as $key) if ($after[$key]!==$before[$key]*self::FACTOR) throw new \RuntimeException('Incorrect converted total');
+                foreach (['wallets','packages','reserves','topups','withdrawals'] as $key) if ($after[$key]!==$before[$key]*self::FACTOR) throw new \RuntimeException('Incorrect converted total');
                 self::option('marlevox_currency','BYN');
                 self::option('marlevox_byn_migration_note','Учебные суммы переведены в белорусские рубли по фиксированному коэффициенту 1:3. Архив исходных таблиц сохранён.');
                 self::option('marlevox_schema_version',3);
