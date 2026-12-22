@@ -8,8 +8,11 @@ final class TutorDashboard {
         $tabs=['overview'=>'Обзор','schedule'=>'Расписание','lessons'=>'Занятия','messages'=>'Сообщения','finance'=>'Финансы','profile'=>'Моя анкета'];
         $tab=isset($_GET['tutor_tab'])&&is_string($_GET['tutor_tab'])?sanitize_key($_GET['tutor_tab']):'overview';
         if (!isset($tabs[$tab])) $tab='overview';
-        $body=match($tab){'messages'=>class_exists(Messenger::class)?Messenger::render($user):'<p>Сообщения недоступны.</p>','profile'=>Profiles::editForm(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
+        $body=match($tab){'messages'=>class_exists(Messenger::class)?Messenger::render($user):'<p>Сообщения недоступны.</p>','profile'=>self::profile(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
         return Dashboard::frame($user,'tutor',$tabs,$tab,$body);
+    }
+    private static function profile(): string {
+        return Profiles::editForm().'<section class="tcs-editor-card" aria-labelledby="tcs-account-security"><h3 id="tcs-account-security">Безопасность аккаунта</h3><a class="tcs-inline-button" href="'.esc_url(wp_lostpassword_url()).'">Изменить пароль →</a></section>';
     }
     private static function date(string $value): string {
         return Calendar::time($value);
