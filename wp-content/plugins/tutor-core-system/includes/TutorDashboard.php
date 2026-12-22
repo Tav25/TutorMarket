@@ -47,7 +47,7 @@ final class TutorDashboard {
             $out.='<a class="tcs-inline-button" href="'.self::link('lessons').'">Все занятия →</a>';
         } else $out.='<p>Записей на предстоящие занятия пока нет.</p><p class="tcs-help">Свободных часов в расписании: '.$free.'. После одобрения анкеты ученики смогут выбрать доступное время.</p><a class="tcs-inline-button" href="'.self::link('schedule').'">Открыть расписание →</a>';
         $out.='</section><section class="tcs-editor-card"><div class="tcs-card-heading"><h3>Моя анкета</h3></div><p><span class="tcs-status">'.esc_html(Profiles::state($user)).'</span></p>';
-        $checks=['Имя для анкеты'=>$data['title']!=='','Описание занятий'=>$data['description']!=='','Языки и стоимость'=>(bool)$data['subjects']&&$data['rate']!=='','Уровни для каждого языка'=>LanguageProfiles::complete($data),'Цели обучения'=>(bool)$data['goals']];
+        $checks=['Имя для анкеты'=>$data['title']!=='','Формат занятий'=>$data['description']!=='','Языки и стоимость'=>(bool)$data['subjects']&&$data['rate']!=='','Уровни для каждого языка'=>LanguageProfiles::complete($data),'Цели обучения'=>(bool)$data['goals']];
         $out.='<ul class="tcs-profile-checklist">';
         foreach($checks as $label=>$done) $out.='<li><span aria-hidden="true">'.($done?'✓':'○').'</span>'.esc_html($label).'</li>';
         $out.='</ul><a class="tcs-inline-button" href="'.self::link('profile').'">Редактировать анкету →</a></section></div><section class="tcs-editor-card tcs-overview-finance"><div><h3>Доступный заработок</h3><p>Начисления за проведённые занятия и история операций.</p></div><strong>'.esc_html($balance??'0.00').' BYN</strong><a href="'.self::link('finance').'">Перейти к финансам →</a></section>';

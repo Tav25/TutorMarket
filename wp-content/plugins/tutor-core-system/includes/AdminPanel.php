@@ -225,7 +225,7 @@ final class AdminPanel {
         return $out.'</div><p class="aw-reconciliation '.($audit['ok']?'is-ok':'is-error').'">'.($audit['ok']?'Сверка сошлась: кошельки + абонементы + резервы = пополнения − выводы.':'Сверка обнаружила расхождение. Проверьте журнал операций.').'</p>';
     }
     private static function profileProblems(object $post): array {
-        $missing=[];if(trim($post->post_title)==='')$missing[]='Имя';if(trim(wp_strip_all_tags($post->post_content))==='')$missing[]='Описание';
+        $missing=[];if(trim($post->post_title)==='')$missing[]='Имя';if(trim(wp_strip_all_tags($post->post_content))==='')$missing[]='Формат занятий';
         if((float)Profiles::rate((int)$post->ID)<=0)$missing[]='Ставка';
         if(class_exists(LanguageProfiles::class)){$terms=wp_get_object_terms($post->ID,'tutor_subject',['fields'=>'names']);if(is_wp_error($terms)||!array_intersect($terms,LanguageProfiles::LANGUAGES))$missing[]='Языки';$values=LanguageProfiles::values((int)$post->ID);if(!LanguageProfiles::complete($values))$missing[]='Уровни для каждого языка';if(!$values['goals'])$missing[]='Цели';}
         return $missing;
@@ -245,7 +245,9 @@ final class AdminPanel {
             if($problems)$out.='<p class="aw-alert">Не заполнено: '.esc_html(implode(', ',$problems)).'. Одобрение станет доступно после заполнения.</p>';
             if($suspended)$out.='<p class="aw-alert">Доступ преподавателя приостановлен. Сначала восстановите его в карточке пользователя.</p>';
             if($reason!=='')$out.='<p class="aw-muted">Последняя причина отклонения: '.esc_html($reason).'</p>';
-            $out.='<p class="aw-description">'.nl2br(esc_html($post->post_content)).'</p>'.Profiles::photoHtml((int)$post->ID);
+            $about=(string)get_post_meta($post->ID,'_tcs_about',true);
+            if(trim($about)!=='')$out.='<h3>О себе</h3><p class="aw-description">'.nl2br(esc_html($about)).'</p>';
+            $out.='<h3>Формат занятий</h3><p class="aw-description">'.nl2br(esc_html($post->post_content)).'</p>'.Profiles::photoHtml((int)$post->ID);
             if(class_exists(LanguageProfiles::class))$out.=LanguageProfiles::details((int)$post->ID,true);
             $out.='<dl class="aw-facts"><div><dt>Образование</dt><dd>'.esc_html((string)get_post_meta($post->ID,'_tcs_education',true)?:'Не указано').'</dd></div><div><dt>Опыт</dt><dd>'.(int)get_post_meta($post->ID,'_tcs_experience',true).' лет</dd></div><div><dt>Обновлено</dt><dd>'.Calendar::time($post->post_modified_gmt).'</dd></div></dl>';
             $body='<input type="hidden" name="profile" value="'.(int)$post->ID.'"><input type="hidden" name="expected" value="'.esc_attr($post->post_status).'"><input type="hidden" name="revision" value="'.esc_attr(self::revision($post)).'">';
