@@ -185,6 +185,17 @@ renderPreview('student','page-dashboard.php',get_post(3),20);
 renderPreview('tutor','page-dashboard.php',get_post(3),10);
 renderPreview('profile','single-tutor_profile.php',get_post(201),20);
 renderPreview('404','404.php',get_post(1));
+// Load the actual messenger and exercise the logged-in student, not just guest cards.
+require dirname(__DIR__,3).'/plugins/tutor-core-system/includes/Messenger.php';
+$GLOBALS['actor']=20;
+$studentCard=\TutorMarket\Profiles::publicCard($cardPost);
+check(substr_count($studentCard,'class="button mv-profile-link"')===1&&!str_contains($studentCard,'mv-message-link'),'student card has only the profile CTA');
+$studentCatalog=do_shortcode('[tcs_catalog]');
+check(str_contains($studentCatalog,'Посмотреть анкету')&&!str_contains($studentCatalog,'Написать преподавателю'),'student catalogue has no direct message CTA');
+renderPreview('profile-student','single-tutor_profile.php',get_post(201),20);
+$studentProfile=file_get_contents($preview.'/profile-student.html');
+check(str_contains($studentProfile,'Написать преподавателю')&&str_contains($studentProfile,'student_tab=messages')&&str_contains($studentProfile,'peer=10'),'profile keeps message CTA for the correct tutor');
+
 $article=get_post($article->ID);$article->post_title='Редакторский заголовок';
 $edited=tm_design_install_content();check(count($edited['preserved'])===1&&$article->post_title==='Редакторский заголовок','manual edits are preserved');
 check(count($edited['unchanged'])===2,'unmodified articles remain unchanged');
