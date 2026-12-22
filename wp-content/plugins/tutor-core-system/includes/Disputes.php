@@ -30,7 +30,7 @@ final class Disputes {
             $student=get_userdata((int)$row->student_id); $tutor=get_userdata((int)$row->tutor_id);
             $time=Calendar::time($row->start_at);
             echo '<section style="background:white;padding:16px;margin:16px 0"><h2>Занятие №'.(int)$row->id.'</h2><p>'.$time.'</p><p>Ученик: '.esc_html($student?$student->display_name:'Аккаунт удалён')
-                .' · Репетитор: '.esc_html($tutor?$tutor->display_name:'Аккаунт удалён').'</p><p>Стоимость: '.esc_html(Wallet::money((int)$row->price_cents)).' USD</p><p>Причина: '.esc_html($row->cancel_reason).'</p>'
+                .' · Репетитор: '.esc_html($tutor?$tutor->display_name:'Аккаунт удалён').'</p><p>Стоимость: '.esc_html(Wallet::money((int)$row->price_cents)).' BYN</p><p>Причина: '.esc_html($row->cancel_reason).'</p>'
                 .'<form class="tcs-dispute" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
                 .'<input type="hidden" name="action" value="tcs_resolve_dispute"><input type="hidden" name="booking" value="'.(int)$row->id.'">'
                 .wp_nonce_field('tcs_resolve_dispute','nonce',false,false).'<p><label>Решение <select name="decision" required><option value="">Выберите решение</option><option value="refund">Вернуть ученику</option><option value="complete">Признать проведённым и начислить репетитору</option></select></label></p>'
@@ -70,9 +70,9 @@ HTML;
         if (!AdminPanel::allowed()) return '';
         global $wpdb;$b=Database::table('bookings');$rows=$wpdb->get_results("SELECT * FROM $b WHERE booking_status='completed' AND payment_status='released' ORDER BY completed_at DESC LIMIT 20");
         $out='<section><h2>Исправление ошибочного начисления</h2><p>Полный обратный перевод из заработка преподавателя. При недостатке средств операция не выполняется.</p>';
-        foreach ($rows as $row) $out.='<form class="tcs-dispute" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_resolve_dispute"><input type="hidden" name="booking" value="'.(int)$row->id.'"><input type="hidden" name="decision" value="refund"><input type="hidden" name="reverse" value="1">'.wp_nonce_field('tcs_resolve_dispute','nonce',false,false).'<p>Занятие №'.(int)$row->id.' · '.esc_html(Wallet::money((int)$row->price_cents)).' USD</p><label>Причина исправления<textarea name="comment" required maxlength="1000"></textarea></label><button>Вернуть начисление ученику</button><p role="status" aria-live="polite"></p></form>';
-        $audit=Finance::reconcile();$out.='<p>Сверка средств: '.($audit['ok']?'сошлась':'обнаружено расхождение').'. Пополнения: '.Wallet::money($audit['topups']).' USD.</p>';
-        $note=get_option('marlevox_usd_migration_note');if ($note) $out.='<p>'.esc_html($note).'</p>';
+        foreach ($rows as $row) $out.='<form class="tcs-dispute" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'"><input type="hidden" name="action" value="tcs_resolve_dispute"><input type="hidden" name="booking" value="'.(int)$row->id.'"><input type="hidden" name="decision" value="refund"><input type="hidden" name="reverse" value="1">'.wp_nonce_field('tcs_resolve_dispute','nonce',false,false).'<p>Занятие №'.(int)$row->id.' · '.esc_html(Wallet::money((int)$row->price_cents)).' BYN</p><label>Причина исправления<textarea name="comment" required maxlength="1000"></textarea></label><button>Вернуть начисление ученику</button><p role="status" aria-live="polite"></p></form>';
+        $audit=Finance::reconcile();$out.='<p>Сверка средств: '.($audit['ok']?'сошлась':'обнаружено расхождение').'. Пополнения: '.Wallet::money($audit['topups']).' BYN. Выводы: '.Wallet::money($audit['withdrawals']??0).' BYN.</p>';
+        $note=get_option('marlevox_byn_migration_note');if ($note) $out.='<p>'.esc_html($note).'</p>';
         return $out.'</section>';
     }
 

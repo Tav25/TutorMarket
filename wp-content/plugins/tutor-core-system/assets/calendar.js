@@ -12,7 +12,7 @@
         document.querySelectorAll('[data-package-calculator]').forEach(form=>{
             if(form.dataset.calculatorBound)return;form.dataset.calculatorBound='1';
             const select=form.querySelector('[name="quantity"]'),text=form.querySelector('[data-package-total]');
-            const update=()=>{const o=select.selectedOptions[0];form.querySelector('[name="quote_total"]').value=o.dataset.total;text.textContent='За урок: '+(Number(o.dataset.unit)/100).toFixed(2)+' USD · Скидка: '+o.dataset.discount+'% · Всего: '+(Number(o.dataset.total)/100).toFixed(2)+' USD';};
+            const update=()=>{const o=select.selectedOptions[0];form.querySelector('[name="quote_total"]').value=o.dataset.total;text.textContent='За урок: '+(Number(o.dataset.unit)/100).toFixed(2)+' BYN · Скидка: '+o.dataset.discount+'% · Всего: '+(Number(o.dataset.total)/100).toFixed(2)+' BYN';};
             select.addEventListener('change',update);update();
         });
     }

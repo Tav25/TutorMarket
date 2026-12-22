@@ -125,8 +125,11 @@
         const title=make('h2',form.elements.namedItem('title').value||'Имя преподавателя');title.id='tcs-preview-title';body.append(title);
         const names=Array.from(form.querySelectorAll('[name="subjects[]"]:checked')).map(node=>node.closest('label').textContent.trim());
         body.append(make('p',names.join(' · ')||'Языки пока не выбраны','tcs-help'));
-        body.append(make('p',(form.elements.namedItem('rate').value||'—')+' USD / час','tcs-preview-price'));
-        body.append(make('p',form.elements.namedItem('description').value||'Описание пока не заполнено','tcs-preview-text'));
+        body.append(make('p',(form.elements.namedItem('rate').value||'—')+' BYN / час','tcs-preview-price'));
+        const about=form.elements.namedItem('about').value.trim();
+        if(about){body.append(make('h3','О себе'));body.append(make('p',about,'tcs-preview-text'));}
+        body.append(make('h3','Формат занятий'));
+        body.append(make('p',form.elements.namedItem('description').value||'Формат занятий пока не заполнен','tcs-preview-text'));
         const education=form.elements.namedItem('education').value;
         if(education){body.append(make('h3','Образование'));body.append(make('p',education,'tcs-preview-text'));}
         const experience=form.elements.namedItem('experience').value;

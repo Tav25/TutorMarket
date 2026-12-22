@@ -5,9 +5,9 @@ defined('ABSPATH') || exit;
 final class Finance {
     public const DISCOUNTS=[1=>0,5=>5,10=>10,15=>15];
     public static function quote(int $rate,int $quantity): array {
-        if ($rate<1 || $rate>1000000 || !isset(self::DISCOUNTS[$quantity])) throw new \RuntimeException('Выберите пакет 1, 5, 10 или 15 уроков.');
+        if ($rate<1 || $rate>3000000 || !isset(self::DISCOUNTS[$quantity])) throw new \RuntimeException('Выберите пакет 1, 5, 10 или 15 уроков.');
         $discount=self::DISCOUNTS[$quantity];$unit=intdiv($rate*(100-$discount)+50,100);
-        if ($unit<1) throw new \RuntimeException('Цена урока после скидки должна быть не меньше цента.');
+        if ($unit<1) throw new \RuntimeException('Цена урока после скидки должна быть не меньше копейки.');
         return ['rate'=>$rate,'quantity'=>$quantity,'discount'=>$discount,'unit'=>$unit,'total'=>$unit*$quantity];
     }
     private static function student(int $id): void {
@@ -17,7 +17,7 @@ final class Finance {
         $id=Profiles::profileId($tutor);$post=$id?get_post($id):null;
         if (!Auth::role($tutor,'tutor') || !$post || $post->post_status!=='publish') throw new \RuntimeException('Анкета преподавателя недоступна.');
         $rate=(int)get_post_meta($id,'_mv_rate_cents',true);
-        if ($rate<1 || $rate>1000000) throw new \RuntimeException('Преподаватель должен указать ставку.');
+        if ($rate<1 || $rate>3000000) throw new \RuntimeException('Преподаватель должен указать ставку.');
         return $rate;
     }
     public static function request(int $student,int $tutor,string $action,string $key,array $payload,callable $work): array {
@@ -52,16 +52,25 @@ final class Finance {
             $balance=$wpdb->get_var($wpdb->prepare("SELECT balance_cents FROM $w WHERE user_id=%d FOR UPDATE",$id));
             if ($balance===null || (int)$balance+$change<0) throw new \RuntimeException('Недостаточно средств.');
             $value=(int)$balance+$change;
-            if ($value>100000000) throw new \RuntimeException('Превышен предел учебного баланса.');
+            if ($value>300000000) throw new \RuntimeException('Превышен предел учебного баланса.');
             Database::query($wpdb->prepare("UPDATE $w SET balance_cents=%d,updated_at=%s WHERE user_id=%d",$value,Database::now(),$id));
             $user=$id;$delta=$change;$after=$value;
         }
         self::insert($j,['operation_key'=>$key,'entry_type'=>$type,'user_id'=>$user,'booking_id'=>$booking?:null,'package_id'=>$package?:null,'from_account'=>$from,'to_account'=>$to,'amount_cents'=>$amount,'delta_cents'=>$delta,'balance_after_cents'=>$after,'actor_id'=>get_current_user_id(),'request_hash'=>hash('sha256',$from.'|'.$to.'|'.$amount),'reason'=>$reason,'created_at'=>Database::now()]);
     }
     public static function topup(int $user,int $amount,string $key): array {
-        self::student($user);if ($amount<1 || $amount>1000000) throw new \RuntimeException('Пополнение — от 0,01 до 10 000 USD.');
+        self::student($user);if ($amount<1 || $amount>3000000) throw new \RuntimeException('Пополнение — от 0,01 до 30 000 BYN.');
         return self::request($user,0,'topup',$key,[$amount],static function($prefix) use ($user,$amount) {
             self::move('external:training','wallet:'.$user,$amount,$prefix.':0','topup',$user,0,0,'Подтверждённое учебное пополнение, без реального платежа');
+            return ['amount'=>$amount];
+        });
+    }
+    /** Training-only payout of the tutor's own available balance. */
+    public static function withdraw(int $user,int $amount,string $key): array {
+        if ($user!==get_current_user_id() || !Auth::role($user,'tutor') || user_can($user,'manage_options') || user_can($user,'tcs_manage')) throw new \RuntimeException('Действие доступно преподавателю.');
+        if ($amount<1 || $amount>3000000) throw new \RuntimeException('Вывод — от 0,01 до 30 000 BYN.');
+        return self::request($user,0,'withdrawal',$key,[$amount],static function($prefix) use ($user,$amount) {
+            self::move('wallet:'.$user,'external:withdrawal',$amount,$prefix.':0','withdrawal',$user,0,0,'Учебный вывод средств, без реального платежа');
             return ['amount'=>$amount];
         });
     }
@@ -222,6 +231,7 @@ final class Finance {
         $packages=(int)$wpdb->get_var("SELECT COALESCE(SUM(remaining_units*unit_cents),0) FROM $p");
         $reserves=(int)$wpdb->get_var("SELECT COALESCE(SUM(price_cents),0) FROM $b WHERE payment_status='held'");
         $topups=(int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE from_account LIKE 'external:%'");
-        return ['wallets'=>$wallets,'packages'=>$packages,'reserves'=>$reserves,'topups'=>$topups,'ok'=>$wallets+$packages+$reserves===$topups];
+        $withdrawals=(int)$wpdb->get_var("SELECT COALESCE(SUM(amount_cents),0) FROM $j WHERE entry_type='withdrawal' AND to_account='external:withdrawal'");
+        return ['wallets'=>$wallets,'packages'=>$packages,'reserves'=>$reserves,'topups'=>$topups,'withdrawals'=>$withdrawals,'ok'=>$wallets+$packages+$reserves===$topups-$withdrawals];
     }
 }

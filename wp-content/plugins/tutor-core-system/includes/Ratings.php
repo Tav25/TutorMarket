@@ -26,7 +26,7 @@ final class Ratings {
         $id=(int)$booking->id;
         $out.='<form class="tcs-schedule" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'">'
             .'<input type="hidden" name="action" value="tcs_schedule"><input type="hidden" name="op" value="rate"><input type="hidden" name="booking" value="'.$id.'">'
-            .wp_nonce_field('tcs_schedule','nonce',false,false).'<label for="tcs-rating-'.$id.'">Оценить '.'преподавателя'.'</label> '
+            .wp_nonce_field('tcs_schedule_byn','nonce',false,false).'<label for="tcs-rating-'.$id.'">Оценить '.'преподавателя'.'</label> '
             .'<select id="tcs-rating-'.$id.'" name="rating" required><option value="">Выберите оценку</option>';
         foreach ([1=>'1 — Плохо',2=>'2 — Неудовлетворительно',3=>'3 — Удовлетворительно',4=>'4 — Хорошо',5=>'5 — Отлично'] as $value=>$label) {
             $out.='<option value="'.$value.'">'.esc_html($label).'</option>';

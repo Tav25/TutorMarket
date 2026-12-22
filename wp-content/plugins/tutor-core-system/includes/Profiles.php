@@ -55,7 +55,7 @@ final class Profiles {
             $links=[];$legacy=(string)get_user_meta($user,'_tcs_meeting',true);
             foreach (['google_meet','zoom','telegram'] as $key) if ($legacy!=='' && self::validMeeting($key,$legacy)) $links[$key]=$legacy;
         }
-        $data=['title'=>$post?->post_title??get_userdata($user)->display_name,'description'=>$post?->post_content??'',
+        $data=['title'=>$post?->post_title??get_userdata($user)->display_name,'description'=>$post?->post_content??'','about'=>$id?(string)get_post_meta($id,'_tcs_about',true):'',
             'rate'=>$id?self::rate($id):'','education'=>$id?(string)get_post_meta($id,'_tcs_education',true):'',
             'experience'=>$id?(string)get_post_meta($id,'_tcs_experience',true):'','photo_id'=>$id?(int)get_post_thumbnail_id($id):0,'subjects'=>array_map('intval',$subjects),'links'=>$links];
         $data=array_merge($data,LanguageProfiles::values($id,$subjects));
@@ -90,23 +90,24 @@ final class Profiles {
         $out='<section class="tcs-editor-heading"><div><p class="tcs-kicker">Профиль преподавателя</p><h2>Моя анкета</h2><p>Расскажите о себе, своём опыте и подходе к занятиям.</p></div><span class="tcs-status" data-profile-state>'.esc_html(self::state($user)).'</span></section>';
         if ($id && get_post_meta($id,'_tcs_moderation_reason',true)) $out.='<p class="tcs-notice" data-moderation-reason role="status">Причина отклонения: '.esc_html(get_post_meta($id,'_tcs_moderation_reason',true)).'</p>';
         $out.='<form id="tcs-profile-form" class="tcs-profile-editor" enctype="multipart/form-data" method="post" action="'.esc_url(wp_make_link_relative(admin_url('admin-post.php'))).'" data-upload-url="'.esc_url(wp_make_link_relative(admin_url('admin-ajax.php'))).'" novalidate>'
-            .'<input type="hidden" name="action" value="tcs_profile">'.wp_nonce_field('tcs_profile','_wpnonce',true,false)
+            .'<input type="hidden" name="action" value="tcs_profile">'.wp_nonce_field('tcs_profile_byn','_wpnonce',true,false)
             .'<input type="hidden" name="revision" value="'.esc_attr(self::revision($user)).'"><input type="hidden" name="photo_nonce" value="'.esc_attr(wp_create_nonce('tcs_profile_photo')).'">'
             .'<input type="hidden" name="photo_id" value="'.(int)$data['photo_id'].'">';
         $out.='<section class="tcs-editor-card" data-field="photo_id"><h3>Фотография</h3><div class="tcs-photo-controls"><div class="tcs-photo-frame"><img data-photo-preview src="'.esc_url($url?:'').'" alt="Ваша фотография" '.(!$url?'hidden':'').'><span data-photo-placeholder '.($url?'hidden':'').' aria-hidden="true">Фото</span></div><div><p>JPG, PNG или WebP до 2 МБ.<br>От 200×200 до 3000×3000 пикселей. Мы подготовим квадратный аватар.</p><label class="tcs-file-button" for="tcs-photo-file">Загрузить или заменить фото</label><input id="tcs-photo-file" class="tcs-photo-input" type="file" accept="image/jpeg,image/png,image/webp"><button type="button" class="tcs-link-button" data-remove-photo '.(!$data['photo_id']?'hidden':'').'>Убрать фотографию</button><p class="tcs-field-error" data-error="photo_id" role="alert"></p></div></div><small>Фото необязательно. Изменения публичной анкеты применяются после отправки и модерации.</small></section>';
         $out.='<section class="tcs-editor-card"><h3>О вас</h3>'
             .self::field('title','Имя для анкеты','<input id="tcs-title" name="title" maxlength="100" required autocomplete="name" value="'.esc_attr($data['title']).'">')
-            .self::field('description','Описание занятий','<textarea id="tcs-description" name="description" rows="6" maxlength="5000" required>'.esc_textarea($data['description']).'</textarea><small>Как вы объясняете материал, с какими задачами помогаете и как проходят встречи.</small><small data-count-for="description"></small>')
-            .self::field('education','Образование — необязательно','<textarea id="tcs-education" name="education" rows="3" maxlength="1500">'.esc_textarea($data['education']).'</textarea>')
-            .self::field('experience','Опыт преподавания, полных лет — необязательно','<input id="tcs-experience" name="experience" type="number" min="0" max="80" step="1" inputmode="numeric" value="'.esc_attr($data['experience']).'">').'</section>';
+            .self::field('about','О себе','<textarea id="tcs-about" name="about" rows="5" maxlength="1500" aria-describedby="tcs-about-help">'.esc_textarea($data['about']).'</textarea><small id="tcs-about-help">Расскажите о себе, своём опыте и подходе к обучению — первые строчки увидят ученики в каталоге.</small><small data-count-for="about"></small>')
+            .self::field('description','Формат занятий','<textarea id="tcs-description" name="description" rows="6" maxlength="5000" required aria-describedby="tcs-description-help">'.esc_textarea($data['description']).'</textarea><small id="tcs-description-help">Опишите формат встреч, используемые материалы и как проходят уроки.</small><small data-count-for="description"></small>')
+            .self::field('education','Образование (необязательно)','<textarea id="tcs-education" name="education" rows="2" maxlength="1500" placeholder="Вуз, специальность, год окончания">'.esc_textarea($data['education']).'</textarea>')
+            .self::field('experience','Опыт преподавания, полных лет (необязательно)','<input id="tcs-experience" name="experience" type="number" min="0" max="80" step="1" inputmode="numeric" value="'.esc_attr($data['experience']).'">').'</section>';
         $basics='<fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
         foreach($terms as $term) $basics.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
-        $basics.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
-            .self::field('rate','Стоимость часа, USD','<input id="tcs-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
-        $out.=LanguageProfiles::editor($data,$basics);
+        $basics.='</div><p class="tcs-help">Для каждого выбранного языка отметьте уровни, которые вы преподаёте, и носительство.</p><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>';
+        $rateField=self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="30000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
+        $out.=LanguageProfiles::editor($data,$basics,$rateField);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
-        foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
-            $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="url" name="'.$key.'" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'"><small>Например: '.esc_html($example).'</small>');
+        foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','@username или https://t.me/username']] as $key=>[$label,$example]) {
+            $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="'.($key==='telegram'?'text':'url').'" name="'.$key.'" maxlength="2048" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'">');
         }
         $out.='</section><div class="tcs-editor-actions"><span data-unsaved role="status"></span><div><button type="button" class="tcs-secondary" data-preview-profile>Предпросмотр</button><button type="submit" name="intent" value="draft" class="tcs-secondary">Сохранить черновик</button><button type="submit" name="intent" value="submit">Отправить на модерацию</button>'.($post?->post_status==='publish'?'<button type="submit" name="intent" value="hide" class="tcs-secondary">Скрыть анкету</button>':'').'</div><p data-profile-status role="status" aria-live="polite"></p><small>Черновик не меняет опубликованную анкету. После отправки обновлённая анкета временно скрыта до одобрения.</small></div></form>';
         if ($post?->post_status==='publish') $out.='<p><a data-public-profile href="'.esc_url(get_permalink($post)).'" target="_blank" rel="noopener noreferrer">Открыть опубликованную анкету ↗</a></p>';
@@ -118,15 +119,15 @@ final class Profiles {
     }
 
     public static function validatePayload(array $raw,bool $submit,int $user): array {
-        $data=['title'=>sanitize_text_field((string)($raw['title']??'')),'description'=>sanitize_textarea_field((string)($raw['description']??'')),
+        $data=['title'=>sanitize_text_field((string)($raw['title']??'')),'description'=>sanitize_textarea_field((string)($raw['description']??'')),'about'=>sanitize_textarea_field((string)($raw['about']??'')),
             'education'=>sanitize_textarea_field((string)($raw['education']??'')),'experience'=>trim((string)($raw['experience']??'')),
             'rate'=>str_replace(',','.',trim((string)($raw['rate']??''))),'photo_id'=>absint($raw['photo_id']??0),'subjects'=>[],'links'=>[]];
         $errors=[];
-        foreach (['title'=>100,'description'=>5000,'education'=>1500] as $key=>$max) if (preg_match_all('/./us',$data[$key])>$max) $errors[$key]='Слишком длинное значение. Допустимо символов: '.$max.'.';
+        foreach (['title'=>100,'about'=>1500,'description'=>5000,'education'=>1500] as $key=>$max) if (preg_match_all('/./us',$data[$key])>$max) $errors[$key]='Слишком длинное значение. Допустимо символов: '.$max.'.';
         if ($submit && $data['title']==='') $errors['title']='Укажите имя для анкеты.';
         if ($submit && $data['description']==='') $errors['description']='Расскажите, как проходят ваши занятия.';
         if ($data['experience']!=='' && (!preg_match('/^\d{1,2}$/D',$data['experience']) || (int)$data['experience']>80)) $errors['experience']='Укажите целое число от 0 до 80 или оставьте поле пустым.';
-        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>10000)) $errors['rate']='Стоимость часа: от 0,01 до 10000 USD.';
+        if ($data['rate']!=='' && (!preg_match('/^\d{1,5}(\.\d{1,2})?$/D',$data['rate']) || (float)$data['rate']<0.01 || (float)$data['rate']>30000)) $errors['rate']='Стоимость часа: от 0,01 до 30000 BYN.';
         if ($submit && $data['rate']==='') $errors['rate']='Укажите стоимость часа.';
         if ($data['rate']!=='' && !isset($errors['rate'])) $data['rate']=Wallet::money(Wallet::cents($data['rate']));
         $subjects=$raw['subjects']??[];
@@ -138,8 +139,11 @@ final class Profiles {
         }
         if ($submit && !$data['subjects']) $errors['subjects']='Выберите хотя бы один язык.';
         foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$label) {
-            $value=trim((string)($raw[$key]??''));$data['links'][$key]=$value;
-            if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]='Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
+            $value=trim((string)($raw[$key]??''));
+            // Convert an explicit Telegram handle before validation and storage.
+            if ($key==='telegram' && preg_match('/^@([A-Za-z0-9_]{5,32})$/D',$value,$handle)) $value='https://t.me/'.strtolower($handle[1]);
+            $data['links'][$key]=$value;
+            if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]=$key==='telegram'?'Укажите корректный @username или ссылку https://t.me/… либо оставьте поле пустым.':'Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
         }
         if (!TutorPhotos::owns($data['photo_id'],$user,self::profileId($user))) $errors['photo_id']='Фотография недоступна. Загрузите своё изображение или уберите фото.';
         $language=LanguageProfiles::validate($raw,$submit,$data['subjects']);
@@ -148,10 +152,10 @@ final class Profiles {
 
     public static function save(): void {
         if (($_SERVER['REQUEST_METHOD']??'')!=='POST') wp_send_json_error(['message'=>'Используйте форму анкеты.'],405);
-        if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile','_wpnonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);
+        if (!Auth::role(get_current_user_id(),'tutor') || !check_ajax_referer('tcs_profile_byn','_wpnonce',false)) wp_send_json_error(['message'=>'Нет доступа. Войдите репетитором и обновите страницу.'],403);
         $user=get_current_user_id();$intent=Auth::value('intent')?:'submit';
         if (!in_array($intent,['draft','submit','hide'],true)) wp_send_json_error(['message'=>'Неизвестное действие.'],422);
-        $raw=[];foreach(['title','description','education','experience','rate','photo_id','google_meet','zoom','telegram','native','certificates','certificate_url','video'] as $key) $raw[$key]=Auth::value($key);
+        $raw=[];foreach(['title','about','description','education','experience','rate','photo_id','google_meet','zoom','telegram','native','certificates','certificate_url','video'] as $key) $raw[$key]=Auth::value($key);
         $raw['subjects']=isset($_POST['subjects'])?wp_unslash($_POST['subjects']):[];
         foreach (['levels','goals'] as $key) $raw[$key]=isset($_POST[$key])?wp_unslash($_POST[$key]):[];
         if (isset($_POST['language_settings_present'])) $raw['language_settings']=isset($_POST['language_settings'])?wp_unslash($_POST['language_settings']):[];
@@ -190,7 +194,7 @@ final class Profiles {
                 if ($id) $post['ID']=$id;
                 $id=wp_insert_post(wp_slash($post),true);
                 if (is_wp_error($id)) {$id=0;throw new \RuntimeException('Не удалось сохранить анкету.');}
-                foreach (['_mv_rate_cents'=>Wallet::cents($data['rate']),'_tcs_education'=>$data['education'],'_tcs_experience'=>$data['experience']] as $key=>$value) {
+                foreach (['_mv_rate_cents'=>Wallet::cents($data['rate']),'_tcs_about'=>$data['about'],'_tcs_education'=>$data['education'],'_tcs_experience'=>$data['experience']] as $key=>$value) {
                     update_post_meta($id,$key,wp_slash($value));
                     if ((string)get_post_meta($id,$key,true)!==(string)$value) throw new \RuntimeException('Не удалось сохранить данные анкеты.');
                 }
@@ -265,14 +269,16 @@ final class Profiles {
             $out.='</div>';
         }
         $out.='</div>';
-        $description=trim(wp_strip_all_tags($post->post_content));
+        $about=trim(wp_strip_all_tags((string)get_post_meta($post->ID,'_tcs_about',true)));
+        // Legacy profiles retain their existing catalogue excerpt until a bio is supplied.
+        $description=$about!==''?$about:trim(wp_strip_all_tags($post->post_content));
         if ($description!=='') $out.='<p class="mv-card-description">'.esc_html(wp_trim_words($description,22)).'</p>';
         $rate=self::rate($id);
         $price=$rate===''?'':(str_ends_with($rate,'.00')?substr($rate,0,-3):$rate);
         $out.='<div class="mv-card-footer">';
-        if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' USD').'">$'.esc_html($price).'</span> <small>/ час</small></div>';
+        if ($price!=='') $out.='<div class="tutor-price"><span aria-label="'.esc_attr($price.' BYN').'">'.esc_html($price).' Br</span> <small>/ час</small></div>';
         else $out.='<div class="tutor-price"><small>Цена не указана</small></div>';
-        return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a></div></article>';
+        return $out.'<a class="button mv-profile-link" href="'.$url.'" aria-label="'.esc_attr('Посмотреть анкету: '.$post->post_title).'">Посмотреть анкету <span aria-hidden="true">→</span></a>'.'</div></article>';
     }
 
     public static function catalog(): string {

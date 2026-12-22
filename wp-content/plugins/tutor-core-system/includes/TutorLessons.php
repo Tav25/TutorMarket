@@ -72,7 +72,7 @@ final class TutorLessons {
         $topic=trim((string)($row->topic??''))?:'Тема не указана';$meetings=$scheduled?self::meetings($user):[];
         $out='<article class="mv-lesson-card" id="mv-lesson-'.$id.'" data-lesson-start="'.esc_attr(str_replace(' ','T',$row->start_at).'Z').'" data-lesson-end="'.esc_attr(str_replace(' ','T',$row->end_at).'Z').'">';
         $out.='<div class="mv-lesson-main"><div class="mv-lesson-time"><div>'.self::clock($row->start_at).'<span aria-hidden="true">–</span>'.self::clock($row->end_at).'</div><small>'.esc_html($durationLabel).'</small><small data-lesson-end-day hidden></small></div>';
-        $out.='<div class="mv-lesson-person"><p class="mv-lesson-caption">Ученик</p><h4>'.esc_html($name).'</h4><p class="mv-lesson-topic" title="'.esc_attr($topic).'">'.esc_html($topic).'</p></div>';
+        $out.='<div class="mv-lesson-person"><p class="mv-lesson-caption">Ученик</p><h4>'.esc_html($name).'</h4><p class="mv-lesson-topic" title="'.esc_attr($topic).'">'.esc_html($topic).'</p>'.(class_exists(Messenger::class)&&$student?'<a class="mv-lesson-message" href="'.esc_url(Messenger::link('tutor',(int)$student->ID)).'">Написать ученику</a>':'').'</div>';
         $out.='<div class="mv-lesson-side"><span class="mv-lesson-status mv-status-'.esc_attr($state).'">'.esc_html($label).'</span>';
         if ($scheduled&&$past&&!$confirmed) $out.=Schedule::form('confirm','<input type="hidden" name="booking" value="'.$id.'"><button>Подтвердить проведение</button>');
         elseif ($scheduled&&!$past) {
@@ -84,7 +84,7 @@ final class TutorLessons {
         $out.='</div></div><details class="mv-lesson-details"><summary>Подробнее <span>Занятие №'.$id.'</span></summary><div class="mv-lesson-details-body">';
         $payment=['held'=>'В резерве','released'=>'Начислено вам','refunded'=>'Возвращено ученику','unpaid'=>'Без оплаты: ранняя демозапись'][$row->payment_status]??$row->payment_status;
         $source=$row->payment_status==='unpaid'?'Ранняя демозапись':(!empty($row->package_id)?'Абонемент №'.(int)$row->package_id:'Свободный кошелёк ученика');
-        $out.='<dl class="mv-lesson-finance"><div><dt>Стоимость</dt><dd>'.esc_html(Wallet::money((int)($row->price_cents??0))).' USD</dd></div><div><dt>Оплата</dt><dd>'.esc_html($payment).'</dd></div><div><dt>Источник</dt><dd>'.esc_html($source).'</dd></div></dl><p class="mv-lesson-full-topic"><strong>Тема:</strong> '.esc_html($topic).'</p>';
+        $out.='<dl class="mv-lesson-finance"><div><dt>Стоимость</dt><dd>'.esc_html(Wallet::money((int)($row->price_cents??0))).' BYN</dd></div><div><dt>Оплата</dt><dd>'.esc_html($payment).'</dd></div><div><dt>Источник</dt><dd>'.esc_html($source).'</dd></div></dl><p class="mv-lesson-full-topic"><strong>Тема:</strong> '.esc_html($topic).'</p>';
         if ($scheduled) {
             if (!$past) {
                 if ($meetings) {$out.='<div class="mv-lesson-meetings">';foreach ($meetings as $link) $out.='<a href="'.esc_url($link['url']).'" target="_blank" rel="noopener noreferrer">'.esc_html($link['label']).'</a>';$out.='</div>';}

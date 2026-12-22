@@ -1,0 +1,18 @@
+# Optional for an existing export behind KeenDNS HTTPS -> HTTP.
+# Pass the intended HTTPS hostname, without a scheme, port or path.
+services:
+  wordpress:
+    environment:
+      MARLEVOX_KEENETIC_PUBLIC_HOST: ${MARLEVOX_KEENETIC_PUBLIC_HOST:?Set MARLEVOX_KEENETIC_PUBLIC_HOST}
+      MARLEVOX_KEENETIC_BACKEND_PORT: ${WP_PORT:-8080}
+    configs:
+      - source: marlevox_keenetic_php_ini
+        target: /usr/local/etc/php/conf.d/zz-marlevox-keenetic.ini
+      - source: marlevox_keenetic_php_proxy_v2
+        target: /usr/local/etc/php/marlevox-keenetic.php
+
+configs:
+  marlevox_keenetic_php_ini:
+    file: "${MARLEVOX_KEENETIC_CONFIG_DIR:?Set MARLEVOX_KEENETIC_CONFIG_DIR}/https.ini"
+  marlevox_keenetic_php_proxy_v2:
+    file: "${MARLEVOX_KEENETIC_CONFIG_DIR:?Set MARLEVOX_KEENETIC_CONFIG_DIR}/https.php"

@@ -73,3 +73,7 @@
 .mv-language-summary{padding:10px 0;border-bottom:1px solid #eee8f5;min-width:0}
 .mv-language-name{display:block;font-size:13px;margin-bottom:8px}
 .mv-language-summary .mv-card-tags{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Compact biography fields in the tutor editor. */
+#tcs-profile-form #tcs-education{min-height:64px;line-height:1.5}
+#tcs-profile-form #tcs-experience,#tcs-profile-form #tcs-rate{width:180px;max-width:100%}

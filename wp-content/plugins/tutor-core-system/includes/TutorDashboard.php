@@ -5,11 +5,14 @@ defined('ABSPATH') || exit;
 final class TutorDashboard {
     public static function render(int $user): string {
         if (!Dashboard::allowed($user,'tutor')) return '<p>Нет доступа к кабинету репетитора.</p>';
-        $tabs=['overview'=>'Обзор','schedule'=>'Расписание','lessons'=>'Занятия','finance'=>'Финансы','profile'=>'Моя анкета'];
+        $tabs=['overview'=>'Обзор','schedule'=>'Расписание','lessons'=>'Занятия','messages'=>'Сообщения','finance'=>'Финансы','profile'=>'Моя анкета'];
         $tab=isset($_GET['tutor_tab'])&&is_string($_GET['tutor_tab'])?sanitize_key($_GET['tutor_tab']):'overview';
         if (!isset($tabs[$tab])) $tab='overview';
-        $body=match($tab){'profile'=>Profiles::editForm(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
+        $body=match($tab){'messages'=>class_exists(Messenger::class)?Messenger::render($user):'<p>Сообщения недоступны.</p>','profile'=>self::profile(),'schedule'=>Schedule::dashboard($user,'slots'),'lessons'=>Schedule::dashboard($user,'lessons'),'finance'=>Wallet::dashboard($user),default=>self::overview($user)};
         return Dashboard::frame($user,'tutor',$tabs,$tab,$body);
+    }
+    private static function profile(): string {
+        return Profiles::editForm().'<section class="tcs-editor-card" aria-labelledby="tcs-account-security"><h3 id="tcs-account-security">Безопасность аккаунта</h3><a class="tcs-inline-button" href="'.esc_url(wp_lostpassword_url()).'">Изменить пароль →</a></section>';
     }
     private static function date(string $value): string {
         return Calendar::time($value);
@@ -30,8 +33,8 @@ final class TutorDashboard {
         $out='<div class="tcs-overview-heading"><p class="tcs-kicker">Ваш учебный день</p><h2>Всё важное — под рукой</h2><p>Ближайшая встреча, состояние анкеты и результаты занятий.</p></div><div class="tcs-stats">';
         foreach ([
             ['Проведено занятий',(string)$completed,'За всё время'],
-            ['Заработано, USD',(string)($income??'0.00'),'Средства за завершённые занятия'],
-            ['Ожидает за занятия, USD',(string)($held??'0.00'),'Из них спорные: '.$summary['disputed'].' USD'],
+            ['Доступно к выводу, BYN',(string)($income??'0.00'),'Свободные начисления после возвратов и выводов'],
+            ['Ожидает за занятия, BYN',(string)($held??'0.00'),'Из них спорные: '.$summary['disputed'].' BYN'],
             ['Ваш рейтинг',$rating?number_format($rating['average'],1,',','').' / 5':'—',$rating?'Оценок: '.$rating['votes']:'Пока нет оценок']
         ] as [$label,$value,$hint]) $out.='<article class="tcs-stat"><p>'.esc_html($label).'</p><strong>'.esc_html($value).'</strong><small>'.esc_html($hint).'</small></article>';
         $out.='</div>';
@@ -39,7 +42,7 @@ final class TutorDashboard {
         $out.='<div class="tcs-overview-grid"><section class="tcs-editor-card"><div class="tcs-card-heading"><h3>Ближайшее занятие</h3><span class="tcs-status" data-local-zone>Время UTC</span></div>';
         if ($next && (int)$next->tutor_id===$user && $next->booking_status==='scheduled') {
             $student=get_userdata((int)$next->student_id);
-            $out.='<p class="tcs-next-date">'.self::date($next->start_at).' — '.self::date($next->end_at).'</p><p>Ученик: '.esc_html($student?$student->display_name:'Аккаунт удалён').'</p><p>'.esc_html(Wallet::money((int)$next->price_cents)).' USD · '.($next->start_at<=$now?'Занятие уже началось':'Запланировано').'</p>';
+            $out.='<p class="tcs-next-date">'.self::date($next->start_at).' — '.self::date($next->end_at).'</p><p>Ученик: '.esc_html($student?$student->display_name:'Аккаунт удалён').'</p><p>'.esc_html(Wallet::money((int)$next->price_cents)).' BYN · '.($next->start_at<=$now?'Занятие уже началось':'Запланировано').'</p>';
             foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$label) {
                 $link=(string)(Profiles::values($user,false)['links'][$key]??'');
                 if ($link!=='' && Profiles::validMeeting($key,$link)) $out.='<p><a href="'.esc_url($link).'" target="_blank" rel="noopener noreferrer">Открыть '.esc_html($label).' →</a></p>';
@@ -47,10 +50,10 @@ final class TutorDashboard {
             $out.='<a class="tcs-inline-button" href="'.self::link('lessons').'">Все занятия →</a>';
         } else $out.='<p>Записей на предстоящие занятия пока нет.</p><p class="tcs-help">Свободных часов в расписании: '.$free.'. После одобрения анкеты ученики смогут выбрать доступное время.</p><a class="tcs-inline-button" href="'.self::link('schedule').'">Открыть расписание →</a>';
         $out.='</section><section class="tcs-editor-card"><div class="tcs-card-heading"><h3>Моя анкета</h3></div><p><span class="tcs-status">'.esc_html(Profiles::state($user)).'</span></p>';
-        $checks=['Имя для анкеты'=>$data['title']!=='','Описание занятий'=>$data['description']!=='','Языки и стоимость'=>(bool)$data['subjects']&&$data['rate']!=='','Уровни для каждого языка'=>LanguageProfiles::complete($data),'Цели обучения'=>(bool)$data['goals']];
+        $checks=['Имя для анкеты'=>$data['title']!=='','Формат занятий'=>$data['description']!=='','Языки и стоимость'=>(bool)$data['subjects']&&$data['rate']!=='','Уровни для каждого языка'=>LanguageProfiles::complete($data),'Цели обучения'=>(bool)$data['goals']];
         $out.='<ul class="tcs-profile-checklist">';
         foreach($checks as $label=>$done) $out.='<li><span aria-hidden="true">'.($done?'✓':'○').'</span>'.esc_html($label).'</li>';
-        $out.='</ul><a class="tcs-inline-button" href="'.self::link('profile').'">Редактировать анкету →</a></section></div><section class="tcs-editor-card tcs-overview-finance"><div><h3>Доступный заработок</h3><p>Начисления за проведённые занятия и история операций.</p></div><strong>'.esc_html($balance??'0.00').' USD</strong><a href="'.self::link('finance').'">Перейти к финансам →</a></section>';
+        $out.='</ul><a class="tcs-inline-button" href="'.self::link('profile').'">Редактировать анкету →</a></section></div><section class="tcs-editor-card tcs-overview-finance"><div><h3>Доступный заработок</h3><p>Начисления за проведённые занятия и история операций.</p></div><strong>'.esc_html($balance??'0.00').' BYN</strong><a href="'.self::link('finance').'">Перейти к финансам →</a></section>';
         return $out;
     }
 }

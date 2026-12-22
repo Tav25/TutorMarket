@@ -11,7 +11,7 @@ $saved=[];$ordinary=0;$actor=get_current_user_id();
 try {
     $plan=DemoData::plan('2026-12-11 12:00:00');
     rate_check(array_column($plan['tutors'],'rate')===array_map(static fn($v)=>$v.'.00',DemoData::HOURLY_RATES),'fresh dataset uses the same affordable rates');
-    rate_check(min(DemoData::HOURLY_RATES)>=10&&max(DemoData::HOURLY_RATES)<=22&&array_slice(DemoData::HOURLY_RATES,0,3)===[10,15,18],'all twelve rates are in range with the requested first three prices');
+    rate_check(min(DemoData::HOURLY_RATES)>=30&&max(DemoData::HOURLY_RATES)<=66&&array_slice(DemoData::HOURLY_RATES,0,3)===[30,45,54],'all twelve rates are in range with the requested first three prices');
     foreach(DemoData::HOURLY_RATES as$index=>$dollars){
         $user=get_user_by('login',sprintf('tm_demo_tutor_%02d',$index+1));$profile=$user?Profiles::profileId((int)$user->ID):0;
         if(!$profile)throw new RuntimeException('Seed the demo dataset first.');
@@ -28,7 +28,7 @@ try {
         rate_check($draft['values']['rate']===Profiles::rate($profile)&&$draft['values']['description']==='Keep this draft'&&$draft['values']['photo_id']===$saved[$profile]['photo']&&get_post_thumbnail_id($profile)===$saved[$profile]['photo'],'draft rate updated without changing text or photo for tutor '.($index+1));
     }
     rate_check(Profiles::revision($firstUser)!==$oldRevision,'stale form cannot restore the old rate');
-    rate_check(Finance::quote(Finance::rate($firstUser),5)['total']===4750,'new five-lesson package uses ten dollars with the existing discount');
+    rate_check(Finance::quote(Finance::rate($firstUser),5)['total']===14250,'new five-lesson package uses thirty Belarusian rubles with the existing discount');
     rate_check((int)get_post_meta($ordinary,'_mv_rate_cents',true)===9900,'unrelated same-name profile is untouched');
     rate_check(financial_snapshot()===$before,'existing bookings packages balances reserves and ledger remain unchanged');
     $draft=get_user_meta($firstUser,'_tcs_profile_draft',true);DemoData::updateCourseworkRates();
