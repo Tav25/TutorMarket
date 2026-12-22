@@ -51,8 +51,8 @@ check(str_contains($html,'Страницы занятий')&&str_contains($html,
 $queries=$GLOBALS['wpdb']->args;$selected=array_filter($queries,static fn($q)=>str_contains($q[0],"booking_status='completed'")&&str_contains($q[0],'ORDER BY start_at'));
 check((bool)$selected,'status filter is applied to lesson query');
 $_GET=['student_tab'=>'finance','operation_type'=>'refund','operation_page'=>'2'];$html=StudentDashboard::render(20);
-check(str_contains($html,'Страницы операций')&&str_contains($html,'value="student_tab"')===false&&str_contains($html,'name="student_tab" value="finance"'),'operation pagination retains finance route');
-$queries=$GLOBALS['wpdb']->args;check((bool)array_filter($queries,static fn($q)=>str_contains($q[0],'entry_type=%s')&&in_array('refund',$q[1],true)),'operation filter reaches query');
+check(str_contains($html,'Страницы операций')&&str_contains($html,'student_tab=finance')&&str_contains($html,'operation_type=refund')&&str_contains($html,'aria-current="page"'),'operation pagination retains finance route');
+$queries=$GLOBALS['wpdb']->args;check((bool)array_filter($queries,static fn($q)=>str_contains($q[0],"entry_type IN ('refund','package_refund','reversal')")),'operation filter reaches query');
 $GLOBALS['actor']=10;$_GET=[];$summary=Dashboard::summary(10,'tutor');check($summary['packages']==='0.00','tutor has no student package money bucket');
 check(str_contains(TutorDashboard::render(10),'Доступно к выводу, BYN'),'tutor overview distinguishes earnings from expected payments');
 $_GET=['tutor_tab'=>'finance','operation_type'=>'refund'];$html=TutorDashboard::render(10);
@@ -61,7 +61,14 @@ foreach (['release','refund','withdrawal'] as $type) check(str_contains($html,'<
 check(str_contains($html,'name="action" value="tcs_wallet_withdraw"')&&str_contains($html,'max="100.00"'),'tutor withdrawal form capped by available wallet');
 check((bool)array_filter($GLOBALS['wpdb']->args,static fn($q)=>str_contains($q[0],"entry_type IN ('refund','reversal')")&&str_contains($q[0],'tutor_id=%d')),'tutor refund filter combines refunds and reversed earnings for own lessons');
 $_GET=['student_tab'=>'finance'];$GLOBALS['actor']=20;$html=StudentDashboard::render(20);
-check(str_contains($html,'<option value="topup"')&&!str_contains($html,'<option value="withdrawal"'),'student filter unchanged');
+preg_match('~<nav class="mv-lesson-filters mv-wallet-filters"[^>]*>(.*?)</nav>~s',$html,$walletNav);
+preg_match_all('~<a [^>]+>(.*?)</a>~s',$walletNav[1]??'',$walletTabs);
+check($walletTabs[1]===['Все операции','Пополнения','Оплата и резерв','Возвраты']&&!str_contains($html,'<select name="operation_type">'),'student wallet has exactly four direct-link filters');
+foreach (['topup'=>"entry_type='topup' AND LEFT(to_account,8)<>'package:'",'payment'=>"entry_type IN ('hold','package_buy') OR (entry_type='topup' AND LEFT(to_account,8)='package:')",'hold'=>"entry_type IN ('hold','package_buy')",'package_buy'=>"entry_type IN ('hold','package_buy')",'package_refund'=>"entry_type IN ('refund','package_refund','reversal')",'reversal'=>"entry_type IN ('refund','package_refund','reversal')"] as $type=>$sql) {
+    $GLOBALS['wpdb']->args=[];$_GET=['student_tab'=>'finance','operation_type'=>$type];$html=StudentDashboard::render(20);
+    check((bool)array_filter($GLOBALS['wpdb']->args,static fn($q)=>str_contains($q[0],$sql)),'student wallet grouping: '.$type);
+}
+check((bool)array_filter($GLOBALS['wpdb']->args,static fn($q)=>str_contains($q[0],"entry_type IN ('topup','hold','package_buy','refund','package_refund','reversal')")),'student history excludes tutor-side releases and withdrawals');
 $GLOBALS['actor']=10;$_GET=[];
 foreach (['overview','schedule','lessons','finance','profile'] as $tab)renderPreview('cabinet-tutor-'.$tab,'page-dashboard.php',get_post(3),10,['tutor_tab'=>$tab]);
 // Remove only the contact fixture introduced by this test, then compare persisted state.

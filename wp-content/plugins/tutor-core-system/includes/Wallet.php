@@ -69,8 +69,9 @@ final class Wallet {
             else $out.='<p class="tcs-help">Нет свободных средств для вывода.</p>';
         }
         $type=isset($_GET['operation_type'])&&is_string($_GET['operation_type'])?sanitize_key($_GET['operation_type']):'';
-        $types=$student?[''=>'Все операции','topup'=>'Пополнения','hold'=>'Резервирование','refund'=>'Возвраты','release'=>'Начисления','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Исправление начисления']:[''=>'Все операции','release'=>'Начисления','refund'=>'Возвраты','withdrawal'=>'Вывод средств'];
-        if (!$student && $type==='reversal') $type='refund';
+        $types=$student?[''=>'Все операции','topup'=>'Пополнения','payment'=>'Оплата и резерв','refund'=>'Возвраты']:[''=>'Все операции','release'=>'Начисления','refund'=>'Возвраты','withdrawal'=>'Вывод средств'];
+        if ($student) $type=['hold'=>'payment','package_buy'=>'payment','package_refund'=>'refund','reversal'=>'refund'][$type]??$type;
+        elseif ($type==='reversal') $type='refund';
         if (!isset($types[$type])) $type='';
         $page=isset($_GET['operation_page'])&&is_scalar($_GET['operation_page'])?max(1,min(100000,absint($_GET['operation_page']))):1;
         $bookings=Database::table('bookings');
@@ -80,24 +81,40 @@ final class Wallet {
             // Include dispute refunds for own lessons, even when funds returned from reserve.
             $where=$wpdb->prepare("(from_account=%s OR to_account=%s OR booking_id IN (SELECT id FROM $bookings WHERE tutor_id=%d)) AND entry_type IN ('release','refund','reversal','withdrawal') AND (entry_type<>'refund' OR booking_id IN (SELECT id FROM $bookings WHERE tutor_id=%d AND resolved_at IS NOT NULL))",'wallet:'.$user,'wallet:'.$user,$user,$user);
         }
-        if (!$student && $type==='refund') $where.=" AND entry_type IN ('refund','reversal')";
+        if ($student) {
+            // Direct purchases use topup into a package, not into the wallet.
+            $where.=" AND entry_type IN ('topup','hold','package_buy','refund','package_refund','reversal')";
+            if ($type==='topup') $where.=" AND entry_type='topup' AND LEFT(to_account,8)<>'package:'";
+            elseif ($type==='payment') $where.=" AND (entry_type IN ('hold','package_buy') OR (entry_type='topup' AND LEFT(to_account,8)='package:'))";
+            elseif ($type==='refund') $where.=" AND entry_type IN ('refund','package_refund','reversal')";
+        }
+        elseif ($type==='refund') $where.=" AND entry_type IN ('refund','reversal')";
         elseif ($type!=='') $where.=$wpdb->prepare(' AND entry_type=%s',$type);
         $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $j WHERE $where");
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $j WHERE $where ORDER BY id DESC LIMIT 20 OFFSET %d",($page-1)*20));
-        $out.='<h3>История операций</h3><form class="mv-operation-filter" method="get" action="'.esc_url(home_url('/dashboard/')).'"><input type="hidden" name="'.$role.'_tab" value="finance"><label>Операция<select name="operation_type">';
-        foreach ($types as $value=>$label) $out.='<option value="'.esc_attr($value).'" '.selected($type,$value,false).'>'.esc_html($label).'</option>';
-        $out.='</select></label><button>Показать</button></form>';
+        $out.='<h3>История операций</h3>';
+        if ($student) {
+            $out.='<nav class="mv-lesson-filters mv-wallet-filters" aria-label="Фильтр операций">';
+            foreach ($types as $value=>$label) $out.='<a href="'.esc_url(Dashboard::link($role,'finance',['operation_type'=>$value])).'"'.($type===$value?' aria-current="page"':'').'>'.esc_html($label).'</a>';
+            $out.='</nav>';
+        } else {
+            $out.='<form class="mv-operation-filter" method="get" action="'.esc_url(home_url('/dashboard/')).'"><input type="hidden" name="'.$role.'_tab" value="finance"><label>Операция<select name="operation_type">';
+            foreach ($types as $value=>$label) $out.='<option value="'.esc_attr($value).'" '.selected($type,$value,false).'>'.esc_html($label).'</option>';
+            $out.='</select></label><button>Показать</button></form>';
+        }
         if (!$rows) $out.='<p>Операций пока нет.</p>';
         else {
             $out.='<div class="mv-table-scroll" tabindex="0" role="region" aria-label="История операций"><table><thead><tr><th>Дата</th><th>Операция</th><th>Перевод, BYN</th><th>Свободный остаток, BYN</th></tr></thead><tbody>';
             foreach ($rows as $row) {
                 $date=Calendar::time($row->created_at);
                 $label=['topup'=>'Демопополнение','hold'=>'Резерв за занятие','refund'=>'Возврат за занятие','release'=>'Начисление за занятие','package_buy'=>'Покупка абонемента','package_refund'=>'Возврат абонемента','reversal'=>'Отмена начисления','withdrawal'=>'Вывод средств'][$row->entry_type]??'Операция';
+                if ($student && $row->entry_type==='topup' && str_starts_with((string)($row->to_account??''),'package:')) $label='Покупка абонемента';
+                if ($student && $row->entry_type==='reversal') $label='Возврат за занятие';
                 if ($row->booking_id) $label.=' №'.(int)$row->booking_id;
                 $out.='<tr><td>'.$date.'</td><td>'.esc_html($label).'</td><td>'.esc_html(Wallet::money($row->entry_type==='withdrawal'?-(int)$row->amount_cents:(int)$row->amount_cents)).'</td><td>'.esc_html($row->balance_after_cents!==null&&((int)$row->user_id===$user)?Wallet::money((int)$row->balance_after_cents):'—').'</td></tr>';
             }
             $out.='</tbody></table></div>';
-            $out.='<p class="tcs-help">'.($student?'История показывает переводы между кошельком, абонементом, резервом и заработком.':'История содержит начисления, возвраты по спорам, отмены начислений и учебные выводы. Возврат из резерва не списывает свободный баланс преподавателя.').' Остаток указан для вашего кошелька, когда операция его изменяла.</p>';
+            $out.='<p class="tcs-help">'.($student?'История показывает пополнения, оплату, резервирование и возвраты.':'История содержит начисления, возвраты по спорам, отмены начислений и учебные выводы. Возврат из резерва не списывает свободный баланс преподавателя.').' Остаток указан для вашего кошелька, когда операция его изменяла.</p>';
         }
         if ($total>20) $out.='<nav class="mv-dashboard-pagination" aria-label="Страницы операций">'.(string)paginate_links(['base'=>str_replace('999999999','%#%',Dashboard::link($role,'finance',['operation_type'=>$type,'operation_page'=>999999999])),'format'=>'','current'=>$page,'total'=>(int)ceil($total/20)]).'</nav>';
         return $out.'</section>'.self::script();
