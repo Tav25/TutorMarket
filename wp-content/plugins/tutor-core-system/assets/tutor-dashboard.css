@@ -76,4 +76,4 @@
 
 /* Compact biography fields in the tutor editor. */
 #tcs-profile-form #tcs-education{min-height:64px;line-height:1.5}
-#tcs-profile-form #tcs-experience{width:180px;max-width:100%}
+#tcs-profile-form #tcs-experience,#tcs-profile-form #tcs-rate{width:180px;max-width:100%}

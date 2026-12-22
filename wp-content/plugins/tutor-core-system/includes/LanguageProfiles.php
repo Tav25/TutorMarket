@@ -109,8 +109,8 @@ final class LanguageProfiles {
         if (in_array($host,['vm.tiktok.com','vt.tiktok.com'],true) && preg_match('~^/[A-Za-z0-9]+/?$~D',$path)) return ['service'=>'TikTok','url'=>$url];
         return null;
     }
-    public static function editor(array $data,string $basics=''): string {
-        $out='<section class="tcs-editor-card"><h3>Языки, уровни и стоимость</h3>'.$basics.'<input type="hidden" name="language_settings_present" value="1"><p class="tcs-help">Для каждого выбранного языка отметьте уровни, которые вы преподаёте, и носительство.</p><p class="tcs-field-error" data-error="language_settings" role="alert"></p>';
+    public static function editor(array $data,string $basics='',string $rateField=''): string {
+        $out='<section class="tcs-editor-card"><h3>Языки, уровни и стоимость</h3>'.$basics.'<input type="hidden" name="language_settings_present" value="1"><p class="tcs-field-error" data-error="language_settings" role="alert"></p>';
         if(!empty($data['legacy_native']))$out.='<p class="tcs-notice">Раньше носительство указывалось для всей анкеты. Отметьте ниже, для какого именно языка вы носитель.</p>';
         foreach(self::terms() as $term) {
             $id=(int)$term->term_id;$selected=in_array($id,$data['subjects'],true);$entry=$data['language_settings'][$id]??['levels'=>[],'native'=>'0'];
@@ -118,6 +118,7 @@ final class LanguageProfiles {
             foreach(self::LEVELS as $level)$out.='<label><input type="checkbox" name="language_settings['.$id.'][levels][]" value="'.$level.'" '.checked(in_array($level,$entry['levels'],true),true,false).'><span>'.$level.'</span></label>';
             $out.='</div><label class="mv-native"><input type="checkbox" name="language_settings['.$id.'][native]" value="1" '.checked($entry['native'],'1',false).'> Я носитель этого языка</label><p class="tcs-field-error" data-error="language_settings.'.$id.'" role="alert"></p></fieldset>';
         }
+        $out.=$rateField;
         foreach (['goals'=>self::GOALS] as $key=>$options) {
             $out.='<fieldset data-field="'.$key.'"><legend>Цели обучения</legend><div class="tcs-subject-options">';
             foreach ($options as $value=>$label) $out.='<label><input type="checkbox" name="'.$key.'[]" value="'.esc_attr($value).'" '.checked(in_array($value,$data[$key],true),true,false).'><span>'.esc_html($label).'</span></label>';
@@ -125,7 +126,7 @@ final class LanguageProfiles {
         }
         $out.='</section>';
         $out.='<section class="tcs-editor-card"><h3>Сертификаты и видеовизитка</h3>';
-        foreach (['certificates'=>['Сертификаты и квалификация','textarea'],'certificate_url'=>['Ссылка на сертификат — необязательно','url'],'video'=>['Видео YouTube или TikTok — необязательно','url']] as $key=>[$label,$type]) {
+        foreach (['certificates'=>['Сертификаты и квалификация — необязательно','textarea'],'certificate_url'=>['Ссылка на сертификат — необязательно','url'],'video'=>['Видео YouTube или TikTok — необязательно','url']] as $key=>[$label,$type]) {
             $out.='<div class="tcs-field" data-field="'.$key.'"><label for="tcs-'.$key.'">'.$label.'</label>';
             $out.=$type==='textarea'?'<textarea id="tcs-'.$key.'" name="'.$key.'" rows="3" maxlength="1500">'.esc_textarea($data[$key]).'</textarea>':'<input id="tcs-'.$key.'" type="url" name="'.$key.'" maxlength="2048" value="'.esc_attr($data[$key]).'">';
             $out.='<p class="tcs-field-error" data-error="'.$key.'" role="alert"></p></div>';

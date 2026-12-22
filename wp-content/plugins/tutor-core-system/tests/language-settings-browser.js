@@ -12,6 +12,18 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
         assert.equal(await experience.getAttribute('type'),'number');
         const experienceWidth=(await experience.boundingBox()).width;
         assert(experienceWidth>=150&&experienceWidth<=200);
+        const rate=form.locator('#tcs-rate'),telegram=form.locator('#tcs-telegram');
+        assert.equal(await rate.getAttribute('type'),'number');
+        const rateWidth=(await rate.boundingBox()).width;
+        assert(rateWidth>=150&&rateWidth<=200);
+        assert.equal(await education.getAttribute('placeholder'),'Вуз, специальность, год окончания');
+        assert(await form.locator('[data-field="subjects"] .tcs-subject-options + .tcs-help').innerText().then(v=>v.startsWith('Для каждого выбранного языка')));
+        assert.equal(await form.locator('label[for="tcs-certificates"]').innerText(),'Сертификаты и квалификация — необязательно');
+        assert.equal(await form.locator('[data-field="google_meet"] small,[data-field="zoom"] small,[data-field="telegram"] small').count(),0);
+        const handle='profile_fixture_'+f.tutor;
+        assert.equal(await telegram.getAttribute('type'),'text');await telegram.fill('@'+handle);
+        assert(await telegram.evaluate(e=>e.checkValidity()));
+
         const bio='Учебная биография для проверки сохранения.';
         await about.fill(bio);
         assert.equal(await form.locator('[data-count-for="about"]').innerText(),Array.from(bio).length+' / 1500');
@@ -35,7 +47,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
             await form.getByRole('button',{name:label,exact:true}).click();const data=await (await response).json();assert(data.success,JSON.stringify(data));
             await page.waitForFunction(()=>document.querySelector('[data-profile-status]').dataset.kind==='success');
         }
-        await save('Сохранить черновик');await page.reload();assert.equal(await about.inputValue(),bio);assert.deepEqual(await levels(f.spanish),['A1','A2','B1']);assert.deepEqual(await levels(f.english),['C1','C2']);
+        await save('Сохранить черновик');await page.reload();assert.equal(await about.inputValue(),bio);assert.equal(await telegram.inputValue(),'https://t.me/'+handle);assert.deepEqual(await levels(f.spanish),['A1','A2','B1']);assert.deepEqual(await levels(f.english),['C1','C2']);
         console.log('PASS browser: language toggle, preview, draft save and reload retain separate choices');
         const publicPage=await browser.newPage();await publicPage.goto(f.profile);const publicText=await publicPage.locator('.mv-profile-details').innerText();
         assert(!publicText.includes('B1'));assert(!(await publicPage.locator('.profile-panel').innerText()).includes(bio));await publicPage.close();
@@ -44,7 +56,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
         assert((await group(f.spanish).locator('[data-error]').innerText()).includes('Выберите хотя бы один уровень'));
         assert.equal(await group(f.english).locator('[data-error]').innerText(),'');
         await group(f.spanish).locator('.mv-language-levels input[value="B1"]').check();await save('Отправить на модерацию');await page.reload();
-        assert.deepEqual(await levels(f.spanish),['B1']);assert.deepEqual(await levels(f.english),['C1','C2']);
+        assert.deepEqual(await levels(f.spanish),['B1']);assert.deepEqual(await levels(f.english),['C1','C2']);assert.equal(await telegram.inputValue(),'https://t.me/'+handle);
         console.log('PASS browser: draft is private; per-language validation and moderation submission work');
         await page.setViewportSize({width:390,height:844});
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile profile overflows');

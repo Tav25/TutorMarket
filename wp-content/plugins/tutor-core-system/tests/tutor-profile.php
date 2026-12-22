@@ -15,12 +15,25 @@ fixture(3001,'attachment','my-photo','Моё фото','',10);
 fixture(3002,'attachment','other-photo','Чужое фото','',11);
 update_post_meta(3001,'_tcs_tutor_photo_owner',10);update_post_meta(3002,'_tcs_tutor_photo_owner',11);
 set_post_thumbnail(201,3000);
-$values=['title'=>'Имя преподавателя','about'=>"Преподаю с 2015 года.\nПомогаю уверенно говорить.",'description'=>"Понятные объяснения и практика.\nВопросы можно задавать.",'education'=>'Университет, специальность «Математика»','experience'=>'0','rate'=>'45.50','subjects'=>[2],'levels'=>['A1','B1'],'goals'=>['conversation','travel'],'native'=>'1','certificates'=>'TESOL — учебный пример','certificate_url'=>'https://example.com/certificate.png','video'=>'https://youtu.be/abcdefghijk','photo_id'=>'3001','google_meet'=>'','zoom'=>'','telegram'=>''];
+$values=['title'=>'Имя преподавателя','about'=>"Преподаю с 2015 года.\nПомогаю уверенно говорить.",'description'=>"Понятные объяснения и практика.\nВопросы можно задавать.",'education'=>'Университет, специальность «Математика»','experience'=>'0','rate'=>'45.50','subjects'=>[2],'levels'=>['A1','B1'],'goals'=>['conversation','travel'],'native'=>'1','certificates'=>'TESOL — учебный пример','certificate_url'=>'https://example.com/certificate.png','video'=>'https://youtu.be/abcdefghijk','photo_id'=>'3001','google_meet'=>'','zoom'=>'','telegram'=>'@Fixture_Tutor'];
 $invalid=$values;$invalid['photo_id']='3002';
 check(isset(Profiles::validatePayload($invalid,true,10)['errors']['photo_id']),'foreign photo rejected');
 check(TutorPhotos::owns(3000,10,201),'previous approved photo preserved even when uploaded by owner');
 $invalid=$values;$invalid['experience']='2.5';check(isset(Profiles::validatePayload($invalid,true,10)['errors']['experience']),'fractional experience rejected');
 $invalid=$values;$invalid['experience']='81';check(isset(Profiles::validatePayload($invalid,true,10)['errors']['experience']),'experience upper bound enforced');
+foreach ([false,true] as $submit) {
+    $telegram=Profiles::validatePayload($values,$submit,10);
+    check(!isset($telegram['errors']['telegram'])&&$telegram['values']['links']['telegram']==='https://t.me/fixture_tutor','Telegram handle normalized for draft and submission');
+}
+foreach (['@abc','@valid_name/path','@bad name','https://t.me.evil.test/fixture_tutor','http://t.me/fixture_tutor'] as $badTelegram) {
+    $invalid=$values;$invalid['telegram']=$badTelegram;
+    check(isset(Profiles::validatePayload($invalid,true,10)['errors']['telegram']),'invalid Telegram address rejected: '.$badTelegram);
+}
+foreach (['','https://t.me/Valid_Name','https://t.me/+InviteCode'] as $existingTelegram) {
+    $validTelegram=$values;$validTelegram['telegram']=$existingTelegram;$result=Profiles::validatePayload($validTelegram,true,10);
+    check(!isset($result['errors']['telegram'])&&$result['values']['links']['telegram']===$existingTelegram,'existing Telegram URL or empty field remains valid');
+}
+
 $limit=$values;$limit['about']=str_repeat('я',1500);
 check(!isset(Profiles::validatePayload($limit,true,10)['errors']['about']),'1500 Cyrillic biography characters accepted');
 $limit['about'].='я';
@@ -31,11 +44,12 @@ check(str_contains($oldCard,'Помогаю разобраться'),'legacy cat
 $empty=['title'=>'','description'=>'','rate'=>'','subjects'=>[],'photo_id'=>'0'];
 check(!Profiles::validatePayload($empty,false,10)['errors'],'partial draft is valid');
 check(count(Profiles::validatePayload($empty,true,10)['errors'])===6,'submission requires name description language rate levels and goals');
-$before=serialize(get_post(201));$beforeRate=get_post_meta(201,'_mv_rate_cents');
+$before=serialize(get_post(201));$beforeRate=get_post_meta(201,'_mv_rate_cents');$beforeLinks=get_user_meta(10,'_tcs_meetings',true);
 $r=profileRequest(10,$values,'draft');check($r->success,'draft saves');
 check(serialize(get_post(201))===$before&&get_post_meta(201,'_mv_rate_cents')===$beforeRate&&get_post_thumbnail_id(201)===3000,'draft leaves public profile and photo untouched');
 check(Profiles::values(10)['photo_id']===3001&&Profiles::values(10)['education']===$values['education']&&Profiles::values(10)['about']===$values['about'],'draft values restored in editor');
 check(get_post_meta(201,'_tcs_about',true)===''&&!str_contains(Profiles::publicCard(get_post(201)),'Преподаю с 2015 года'),'private biography draft is not public');
+check(Profiles::values(10)['links']['telegram']==='https://t.me/fixture_tutor'&&get_user_meta(10,'_tcs_meetings',true)===$beforeLinks,'normalized Telegram draft is private');
 $stale=Profiles::revision(10);
 $next=$values;$next['education']='Новые сведения';
 $r=profileRequest(10,$next,'draft');check($r->success,'new draft saves');
@@ -50,6 +64,7 @@ $GLOBALS['fail_meta']='';
 $r=profileRequest(10,$next,'submit');check($r->success&&get_post(201)->post_status==='pending','submission enters moderation');
 check(get_post_thumbnail_id(201)===3001&&get_post_meta(201,'_tcs_education')==='Новые сведения'&&get_post_meta(201,'_tcs_experience')==='0','photo education and zero years saved');
 check(!get_user_meta(10,'_tcs_profile_draft'),'successful submission clears private draft');
+check(get_user_meta(10,'_tcs_meetings',true)['telegram']==='https://t.me/fixture_tutor','submitted handle stored as clickable URL');
 check(get_post_meta(201,'_tcs_about',true)===$next['about']&&get_post(201)->post_content===$next['description'],'biography and lesson format stored independently');
 
 $oldRevision=Profiles::revision(10);get_post(201)->post_status='publish';

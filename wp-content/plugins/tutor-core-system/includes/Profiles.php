@@ -98,16 +98,16 @@ final class Profiles {
             .self::field('title','Имя для анкеты','<input id="tcs-title" name="title" maxlength="100" required autocomplete="name" value="'.esc_attr($data['title']).'">')
             .self::field('about','О себе','<textarea id="tcs-about" name="about" rows="5" maxlength="1500" aria-describedby="tcs-about-help">'.esc_textarea($data['about']).'</textarea><small id="tcs-about-help">Расскажите о себе, своём опыте и подходе к обучению — первые строчки увидят ученики в каталоге.</small><small data-count-for="about"></small>')
             .self::field('description','Формат занятий','<textarea id="tcs-description" name="description" rows="6" maxlength="5000" required aria-describedby="tcs-description-help">'.esc_textarea($data['description']).'</textarea><small id="tcs-description-help">Опишите формат встреч, используемые материалы и как проходят уроки.</small><small data-count-for="description"></small>')
-            .self::field('education','Образование (необязательно)','<textarea id="tcs-education" name="education" rows="2" maxlength="1500" placeholder="Вуз, специальность, дипломы и сертификаты">'.esc_textarea($data['education']).'</textarea>')
+            .self::field('education','Образование (необязательно)','<textarea id="tcs-education" name="education" rows="2" maxlength="1500" placeholder="Вуз, специальность, год окончания">'.esc_textarea($data['education']).'</textarea>')
             .self::field('experience','Опыт преподавания, полных лет (необязательно)','<input id="tcs-experience" name="experience" type="number" min="0" max="80" step="1" inputmode="numeric" value="'.esc_attr($data['experience']).'">').'</section>';
         $basics='<fieldset data-field="subjects"><legend>Какие языки вы преподаёте?</legend><div class="tcs-subject-options">';
         foreach($terms as $term) $basics.='<label><input type="checkbox" name="subjects[]" value="'.(int)$term->term_id.'" '.checked(in_array((int)$term->term_id,$data['subjects'],true),true,false).'><span>'.esc_html($term->name).'</span></label>';
-        $basics.='</div><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>'
-            .self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="30000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
-        $out.=LanguageProfiles::editor($data,$basics);
+        $basics.='</div><p class="tcs-help">Для каждого выбранного языка отметьте уровни, которые вы преподаёте, и носительство.</p><p class="tcs-field-error" data-error="subjects" role="alert"></p></fieldset>';
+        $rateField=self::field('rate','Стоимость часа, BYN','<input id="tcs-rate" name="rate" type="number" min="0.01" max="30000" step="0.01" required value="'.esc_attr($data['rate']).'"><small>Ставка за 60 минут. Сохранённые записи и купленные пакеты сохраняют цену. Устанавливая ставку, вы принимаете скидки на пакеты: 1/5/10/15 уроков — 0/5/10/15%.</small>');
+        $out.=LanguageProfiles::editor($data,$basics,$rateField);
         $out.='<section class="tcs-editor-card"><h3>Ссылки на встречи</h3><p class="tcs-help">Необязательные и приватные. Их видят ваши записанные ученики; в публичную анкету ссылки не попадают.</p>';
-        foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','https://t.me/username']] as $key=>[$label,$example]) {
-            $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="url" name="'.$key.'" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'"><small>Например: '.esc_html($example).'</small>');
+        foreach (['google_meet'=>['Google Meet','https://meet.google.com/abc-defg-hij'],'zoom'=>['Zoom','https://zoom.us/j/123456789'],'telegram'=>['Telegram','@username или https://t.me/username']] as $key=>[$label,$example]) {
+            $out.=self::field($key,$label,'<input id="tcs-'.$key.'" type="'.($key==='telegram'?'text':'url').'" name="'.$key.'" maxlength="2048" value="'.esc_attr((string)($data['links'][$key]??'')).'" placeholder="'.esc_attr($example).'">');
         }
         $out.='</section><div class="tcs-editor-actions"><span data-unsaved role="status"></span><div><button type="button" class="tcs-secondary" data-preview-profile>Предпросмотр</button><button type="submit" name="intent" value="draft" class="tcs-secondary">Сохранить черновик</button><button type="submit" name="intent" value="submit">Отправить на модерацию</button>'.($post?->post_status==='publish'?'<button type="submit" name="intent" value="hide" class="tcs-secondary">Скрыть анкету</button>':'').'</div><p data-profile-status role="status" aria-live="polite"></p><small>Черновик не меняет опубликованную анкету. После отправки обновлённая анкета временно скрыта до одобрения.</small></div></form>';
         if ($post?->post_status==='publish') $out.='<p><a data-public-profile href="'.esc_url(get_permalink($post)).'" target="_blank" rel="noopener noreferrer">Открыть опубликованную анкету ↗</a></p>';
@@ -139,8 +139,11 @@ final class Profiles {
         }
         if ($submit && !$data['subjects']) $errors['subjects']='Выберите хотя бы один язык.';
         foreach (['google_meet'=>'Google Meet','zoom'=>'Zoom','telegram'=>'Telegram'] as $key=>$label) {
-            $value=trim((string)($raw[$key]??''));$data['links'][$key]=$value;
-            if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]='Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
+            $value=trim((string)($raw[$key]??''));
+            // Convert an explicit Telegram handle before validation and storage.
+            if ($key==='telegram' && preg_match('/^@([A-Za-z0-9_]{5,32})$/D',$value,$handle)) $value='https://t.me/'.strtolower($handle[1]);
+            $data['links'][$key]=$value;
+            if (strlen($value)>2048 || ($submit && !self::validMeeting($key,$value))) $errors[$key]=$key==='telegram'?'Укажите корректный @username или ссылку https://t.me/… либо оставьте поле пустым.':'Укажите корректную ссылку '.$label.' или оставьте поле пустым.';
         }
         if (!TutorPhotos::owns($data['photo_id'],$user,self::profileId($user))) $errors['photo_id']='Фотография недоступна. Загрузите своё изображение или уберите фото.';
         $language=LanguageProfiles::validate($raw,$submit,$data['subjects']);
