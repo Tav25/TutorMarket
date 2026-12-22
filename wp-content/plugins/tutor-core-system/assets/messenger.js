@@ -99,8 +99,8 @@
     const visibleThread = () => !document.hidden && peer > 0 && root.classList.contains('mv-msg-open') && thread.getClientRects().length > 0;
     const sortedMessages = () => [...messages.values()].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.kind-b.kind || a.id-b.id);
     const latest = () => { let max = 0; for (const m of messages.values()) if (!m.event) max = Math.max(max,m.id); return max; };
-    const groupLabels = {unread:'Непрочитанные',dialog:'Диалоги',contact:student?'Мои преподаватели':'Мои ученики',catalog:'Все преподаватели'};
-    const groupOrder = ['unread','dialog','contact','catalog'];
+    const groupLabels = {unread:'Непрочитанные',dialog:'Диалоги',contact:'Мои ученики'};
+    const groupOrder = ['unread','dialog','contact'];
     const safePath = url => typeof url==='string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\');
     const profileLink = p => {
         if (!safePath(p.profile_url)) return null;
@@ -109,17 +109,19 @@
         return link;
     };
     const renderList = () => {
-        const data = [...dialogs.values()].sort((a,b) => groupOrder.indexOf(a.group)-groupOrder.indexOf(b.group) ||
-            (a.group==='catalog' ? a.name.localeCompare(b.name,'ru') : String(b.created_at).localeCompare(String(a.created_at))) || b.last_id-a.last_id || a.id-b.id);
+        const recentFirst = (a,b) => String(b.created_at).localeCompare(String(a.created_at));
+        const data = [...dialogs.values()].filter(p=>!student||p.group!=='catalog').sort((a,b) => student
+            ? recentFirst(a,b) || a.id-b.id
+            : groupOrder.indexOf(a.group)-groupOrder.indexOf(b.group) || recentFirst(a,b) || b.last_id-a.last_id || a.id-b.id);
         const signature = JSON.stringify([peer,data,search.value]);
         if (signature === listSignature) return;
         listSignature = signature;
         const focusedPeer = document.activeElement?.dataset?.peer;
         list.replaceChildren();
-        if (!data.length) list.append(make('p','mv-msg-list-empty',search.value.trim()?'Ничего не найдено.':student?'Нет доступных преподавателей.':'Ученики появятся после сообщения, записи на занятие или покупки абонемента.'));
+        if (!data.length) list.append(make('p','mv-msg-list-empty',search.value.trim()?'Ничего не найдено.':student?'Преподаватели появятся после первого сообщения, записи на занятие или покупки абонемента.':'Ученики появятся после сообщения, записи на занятие или покупки абонемента.'));
         let group='';
         data.forEach(p => {
-            if (group!==p.group) {group=p.group;list.append(make('h3','mv-msg-group',groupLabels[group]||'Контакты'));}
+            if (!student && group!==p.group) {group=p.group;list.append(make('h3','mv-msg-group',groupLabels[group]||'Контакты'));}
             const entry=make('div','mv-msg-entry');
             const btn = make('button','mv-msg-dialog');
             btn.type = 'button'; btn.dataset.peer = String(p.id);
@@ -127,7 +129,7 @@
             const main = make('div','mv-msg-dialog-main');
             const line = make('div','mv-msg-dialog-title');
             line.append(make('strong','',p.name));
-            if (p.created_at) line.append(make('time','',timeLabel(p.created_at)));
+            if (p.created_at) line.append(make('time','',student && dateLabel(p.created_at)!==dateLabel(new Date().toISOString())?shortDateLabel(p.created_at):timeLabel(p.created_at)));
             const snippet = make('div','mv-msg-dialog-preview');
             const languages = (p.languages||[]).join(' · ');
             if (languages) main.append(line,make('div','mv-msg-language',languages));else main.append(line);

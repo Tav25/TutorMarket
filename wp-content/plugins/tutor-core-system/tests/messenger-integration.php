@@ -31,7 +31,7 @@ try {
     $fresh=Messenger::thread($student,$tutor);
     msg_check($fresh['messages']===[]&&$fresh['can_send'],'student can start conversation with published tutor');
     $catalog=Messenger::contacts($student,$stamp);
-    msg_check(count($catalog['contacts'])===1&&$catalog['contacts'][0]['id']===$tutor&&$catalog['contacts'][0]['group']==='catalog','student finds published tutor with no contact');
+    msg_check($catalog['contacts']===[],'student search excludes unrelated published tutors even after opening thread');
     msg_check(Messenger::contacts($tutor)['contacts']===[],'tutor cannot see arbitrary students after profile view');
     msg_check(Messenger::timeline($student,$tutor)['entries']===[],'opening an empty thread creates no event');
     $now=Database::now();$package=Database::table('packages');$bookings=Database::table('bookings');
@@ -48,8 +48,11 @@ try {
     $contacts=Messenger::contacts($tutor)['contacts'];
     msg_check(count($contacts)===2&&in_array($student,array_column($contacts,'id'),true),'booking automatically adds second student');
     msg_check(Messenger::timeline($tutor,$student)['entries'][0]['kind']===0,'booking creates system event before messages');
+    msg_check(array_column(Messenger::contacts($student)['contacts'],'id')===[$tutor],'active booking adds tutor to student list');
+    msg_check(array_column(Messenger::contacts($stranger)['contacts'],'id')===[$tutor],'active package adds tutor to student list');
     $wpdb->update($bookings,['booking_status'=>'cancelled','updated_at'=>gmdate('Y-m-d H:i:s',time()+1)],['id'=>$bookingIds[0]]);
     msg_check(array_column(Messenger::timeline($student,$tutor)['entries'],'kind')===[0,3],'booking creation and cancellation retained');
+    msg_check(Messenger::contacts($student)['contacts']===[],'cancelled booking alone no longer qualifies as active contact');
     $key=wp_generate_uuid4();$body="Здравствуйте!\n<script>alert(1)</script>";
     $first=Messenger::send($student,$tutor,$body,$key);
     $retry=Messenger::send($student,$tutor,$body,$key);
@@ -70,6 +73,19 @@ try {
     $reply=Messenger::send($tutor,$student,'До встречи!',wp_generate_uuid4());
     $delta=Messenger::thread($student,$tutor,$first['id']);
     msg_check(count($delta['messages'])===1&&$delta['messages'][0]['id']===$reply['id'],'incremental reply retrieval');
+    msg_check(array_column(Messenger::contacts($student)['contacts'],'id')===[$tutor],'messages retain tutor after booking cancellation');
+    // Newer active service sorts above an older unread dialogue; both are unique.
+    $later=gmdate('Y-m-d H:i:s',time()+60);
+    msg_check($wpdb->insert($package,['student_id'=>$student,'tutor_id'=>$hidden,'rate_cents'=>4500,'unit_cents'=>4500,'quantity'=>2,'discount_percent'=>0,'remaining_units'=>2,'status'=>'open','created_at'=>$later,'updated_at'=>$later])===1,'newer package fixture');
+    $packageIds[]=(int)$wpdb->insert_id;
+    $studentContacts=Messenger::contacts($student)['contacts'];
+    msg_check(array_column($studentContacts,'id')===[$hidden,$tutor]&&$studentContacts[1]['unread']===1,'student orders by latest event, not by unread or dialogue group');
+    msg_check($wpdb->insert($package,['student_id'=>$student,'tutor_id'=>$tutor,'rate_cents'=>4500,'unit_cents'=>4500,'quantity'=>2,'discount_percent'=>0,'remaining_units'=>2,'status'=>'open','created_at'=>gmdate('Y-m-d H:i:s',time()+120),'updated_at'=>$later])===1,'package for existing conversation');
+    $packageIds[]=(int)$wpdb->insert_id;
+    $studentContacts=Messenger::contacts($student)['contacts'];
+    msg_check(array_column($studentContacts,'id')===[$tutor,$hidden]&&$studentContacts[0]['preview']==='Обновление занятия или абонемента','new event reorders existing dialogue without duplicate');
+    $wpdb->update($package,['remaining_units'=>0],['id'=>$packageIds[1]]);
+    msg_check(array_column(Messenger::contacts($student)['contacts'],'id')===[$tutor],'exhausted package alone no longer qualifies');
     update_user_meta($tutor,'_tcs_suspended',1);
     msg_check(!Messenger::thread($student,$tutor)['can_send'],'suspended account receives no new messages');
     msg_denied(fn()=>Messenger::send($student,$tutor,'blocked',wp_generate_uuid4()),'server blocks sending to suspended account');

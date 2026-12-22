@@ -154,24 +154,24 @@ final class Messenger {
         return ['dialogs'=>$items,'next'=>$more?(int)end($rows)->last_message_id:0,'unread'=>self::unread($user)];
     }
 
-    /** Read-only address book. A booking or purchased package is sufficient contact;
-     * simply visiting a profile or opening an empty thread is not. */
+    /** Read-only address book. Students see messages and active services; tutors retain historical contacts.
+     * Visiting a profile or opening an empty thread is not a contact. */
     public static function contacts(int $user,string $search='',int $offset=0): array {
         global $wpdb;
         $role=self::role($user);if ($role==='') throw new \DomainException('Нет доступа.');
         $student=$role==='student';$column=$student?'student_id':'tutor_id';$other=$student?'tutor_id':'student_id';
         $c=self::table('conversations');$m=self::table('messages');$b=Database::table('bookings');$p=Database::table('packages');
-        $sources=$wpdb->prepare("SELECT $other AS peer,last_message_id AS last_id,NULL AS activity FROM $c WHERE $column=%d
+        // A student's address book is limited to actual messages or active services.
+        // Historical events still contribute to the last activity of an eligible tutor.
+        if ($student) {
+            $sources=$wpdb->prepare("SELECT tutor_id AS peer,last_message_id AS last_id,NULL AS activity,(last_message_id>0) AS eligible FROM $c WHERE student_id=%d
+ UNION ALL SELECT tutor_id,0,GREATEST(created_at,COALESCE(completed_at,created_at),CASE WHEN booking_status='cancelled' THEN COALESCE(resolved_at,updated_at,created_at) ELSE created_at END),booking_status IN ('scheduled','disputed') FROM $b WHERE student_id=%d
+ UNION ALL SELECT tutor_id,0,created_at,(status='open' AND remaining_units>0) FROM $p WHERE student_id=%d",$user,$user,$user);
+        } else {
+            // Preserve the tutor's existing address book and access to historical students.
+            $sources=$wpdb->prepare("SELECT $other AS peer,last_message_id AS last_id,NULL AS activity FROM $c WHERE $column=%d
  UNION ALL SELECT $other,0,created_at FROM $b WHERE $column=%d
  UNION ALL SELECT $other,0,created_at FROM $p WHERE $column=%d",$user,$user,$user);
-        if ($student) {
-            $cap=$wpdb->get_blog_prefix().'capabilities';
-            $sources.=$wpdb->prepare(" UNION ALL SELECT post_author,0,NULL FROM {$wpdb->posts} published
- WHERE post_type='tutor_profile' AND post_status='publish'
- AND EXISTS (SELECT 1 FROM {$wpdb->usermeta} um WHERE um.user_id=published.post_author AND um.meta_key=%s AND um.meta_value LIKE %s
- AND um.meta_value NOT LIKE %s AND um.meta_value NOT LIKE %s AND um.meta_value NOT LIKE %s)
- AND NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} um WHERE um.user_id=published.post_author AND um.meta_key='_tcs_suspended' AND um.meta_value NOT IN ('','0'))",
-                $cap,'%"tcs_tutor";b:1%','%"tcs_student";b:1%','%"administrator";b:1%','%"tcs_manager";b:1%');
         }
         $profileJoin=$student?"LEFT JOIN {$wpdb->posts} profile ON profile.ID=(SELECT MIN(pp.ID) FROM {$wpdb->posts} pp WHERE pp.post_author=x.peer AND pp.post_type='tutor_profile' AND pp.post_status='publish')":'';
         $name=$student?"COALESCE(NULLIF(profile.post_title,''),NULLIF(account.display_name,''),'Аккаунт удалён')":"COALESCE(NULLIF(account.display_name,''),'Аккаунт удалён')";
@@ -183,19 +183,24 @@ final class Messenger {
             $filter.=')';
         }
         $uid=(int)$user;$offset=max(0,$offset);$limit=self::PAGE+1;
-        $rows=self::rows("SELECT x.peer,x.last_id,x.activity,m.body,m.sender_id,m.created_at,
+        $eligible=$student?' HAVING MAX(eligible)=1':'';
+        $eventAt=$student?'COALESCE(GREATEST(m.created_at,x.activity),m.created_at,x.activity)':'IF(x.last_id>0,m.created_at,x.activity)';
+        $order=$student?'event_at DESC,x.peer ASC':'(unread>0) DESC,(x.last_id>0) DESC,(x.activity IS NOT NULL) DESC,event_at DESC,sort_name ASC,x.peer ASC';
+        $rows=self::rows("SELECT x.peer,x.last_id,x.activity,m.body,m.sender_id,m.created_at,$eventAt AS event_at,
  $name AS sort_name, (SELECT COUNT(*) FROM $m u JOIN $c uc ON uc.id=u.conversation_id WHERE uc.$column=$uid AND uc.$other=x.peer AND u.recipient_id=$uid AND u.read_at IS NULL) AS unread
- FROM (SELECT peer,MAX(last_id) AS last_id,MAX(activity) AS activity FROM ($sources) seeds GROUP BY peer) x
+ FROM (SELECT peer,MAX(last_id) AS last_id,MAX(activity) AS activity FROM ($sources) seeds GROUP BY peer$eligible) x
  LEFT JOIN {$wpdb->users} account ON account.ID=x.peer $profileJoin LEFT JOIN $m m ON m.id=x.last_id
  WHERE x.peer<>$uid $filter
- ORDER BY (unread>0) DESC,(x.last_id>0) DESC,(x.activity IS NOT NULL) DESC,IF(x.last_id>0,m.created_at,x.activity) DESC,sort_name ASC,x.peer ASC LIMIT $limit OFFSET $offset");
+ ORDER BY $order LIMIT $limit OFFSET $offset");
         $more=count($rows)>self::PAGE;$items=[];
         foreach (array_slice($rows,0,self::PAGE) as $row) {
             $person=self::person((int)$row->peer,$student?'tutor':'student');
             $group=(int)$row->unread>0?'unread':((int)$row->last_id>0?'dialog':($row->activity?'contact':'catalog'));
-            $at=$row->created_at?:$row->activity;
-            $items[]=$person+['group'=>$group,'last_id'=>(int)$row->last_id,'preview'=>$row->last_id?mb_substr((string)$row->body,0,120):($row->activity?'Есть запись или абонемент':''),
-                'mine'=>$row->last_id&&(int)$row->sender_id===$user,'created_at'=>$at?str_replace(' ','T',$at).'Z':'','unread'=>(int)$row->unread];
+            $at=$student?$row->event_at:($row->created_at?:$row->activity);
+            $laterEvent=$student && $row->activity && (!$row->created_at || strcmp($row->activity,$row->created_at)>0);
+            $preview=$laterEvent?($row->last_id?'Обновление занятия или абонемента':'Есть запись или абонемент'):($row->last_id?mb_substr((string)$row->body,0,120):($row->activity?'Есть запись или абонемент':''));
+            $items[]=$person+['group'=>$group,'last_id'=>(int)$row->last_id,'preview'=>$preview,
+                'mine'=>!$laterEvent&&$row->last_id&&(int)$row->sender_id===$user,'created_at'=>$at?str_replace(' ','T',$at).'Z':'','unread'=>(int)$row->unread];
         }
         return ['contacts'=>$items,'next'=>$more?$offset+self::PAGE:0,'unread'=>self::unread($user)];
     }

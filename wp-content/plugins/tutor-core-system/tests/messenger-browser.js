@@ -8,7 +8,7 @@ const css=['assets/tutor-dashboard.css','assets/messenger.css'].map(p=>fs.readFi
 const themeCss=fs.readFileSync(path.join(theme,'style.css'),'utf8')+'\n'+fs.readFileSync(path.join(theme,'assets/tutor-workspace.css'),'utf8');
 const state=[],events=[{id:1,key:'0:1',kind:0,event:true,title:'Забронировано занятие',created_at:'2026-01-01T10:00:00Z',price:'45.00 BYN',start_at:'2026-01-02T10:00:00Z',end_at:'2026-01-02T11:00:00Z'}],people={1:{id:1,name:'Алина Ветрова',role:'student',photo:''},2:{id:2,name:'Елена Соколова',role:'tutor',photo:'',profile_url:'/tutor/elena/',languages:['Английский']}};
 const now=()=>new Date().toISOString();
-let failFirst=false;
+let failFirst=false,extraContacts=[];
 async function main(){
  const b=await chromium.launch({executablePath:process.env.MV_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
@@ -23,10 +23,10 @@ async function main(){
      const msg=m=>({id:m.id,key:'4:'+m.id,kind:4,mine:m.sender===user,body:m.body,created_at:m.at,read:m.read});
      let result;
      if(x.action==='contacts') {
-      const current={...people[other],group:unread()?'unread':state.length?'dialog':events.length?'contact':'catalog',last_id:state.at(-1)?.id||0,preview:state.at(-1)?.body||'',mine:state.at(-1)?.sender===user,created_at:state.at(-1)?.at||'',unread:unread()};
-      const visible=user===1||state.length||events.length;
-      const match=!x.search||[current.name,...(current.languages||[])].join(' ').toLowerCase().includes(x.search.toLowerCase());
-      result={contacts:visible&&match?[current]:[],next:0,unread:unread()};
+      const current={...people[other],group:unread()?'unread':state.length?'dialog':events.length?'contact':'catalog',last_id:state.at(-1)?.id||0,preview:state.at(-1)?.body||'',mine:state.at(-1)?.sender===user,created_at:state.at(-1)?.at||events.at(-1)?.created_at||'',unread:unread()};
+      const visible=state.length||events.length;
+      const match=p=>!x.search||[p.name,...(p.languages||[])].join(' ').toLowerCase().includes(x.search.toLowerCase());
+      result={contacts:[...(visible?[current]:[]),...(user===1?extraContacts:[])].filter(match),next:0,unread:unread()};
      }
      if(x.action==='timeline') result={person:people[other],can_send:true,entries:[...events,...state.map(msg)],next:null,read_through:Math.max(0,...state.filter(m=>m.sender===user&&m.read).map(m=>m.id))};
      if(x.action==='read'){state.filter(m=>m.recipient===user&&m.id<=x.through).forEach(m=>m.read=true);result={unread:unread()};}
@@ -44,8 +44,23 @@ async function main(){
    });
    await p.goto('https://mv.test/dashboard/');return p;
   }
+  const bookingEvent=events.pop();
+  const direct=await page(1,1280,2);
+  await direct.locator('[data-msg-form]').waitFor({state:'visible'});
+  await direct.locator('.mv-msg-list-empty').waitFor();
+  assert.equal(await direct.locator('.mv-msg-dialog').count(),0);
+  await direct.context().close();
+  events.push(bookingEvent);
   const student=await page(1,1280,0);
   await student.locator('.mv-msg-dialog').waitFor();
+  assert.equal(await student.locator('.mv-msg-group').count(),0);
+  extraContacts=[{id:3,name:'Новая запись',group:'contact',last_id:0,created_at:'2026-04-04T10:00:00Z',unread:0},{id:4,name:'Старый диалог',group:'unread',last_id:4,created_at:'2026-02-02T10:00:00Z',unread:1},{id:5,name:'Каталог',group:'catalog',last_id:0,created_at:'',unread:0}];
+  await student.locator('[data-msg-search]').fill(' ');
+  await student.waitForFunction(()=>document.querySelectorAll('.mv-msg-dialog').length===3);
+  assert.deepEqual(await student.locator('.mv-msg-dialog').evaluateAll(nodes=>nodes.map(n=>n.dataset.peer)),['3','4','2']);
+  assert.equal(await student.locator('.mv-msg-group').count(),0);
+  assert.equal(await student.getByText('Каталог',{exact:true}).count(),0);
+  extraContacts=[];
   await student.locator('[data-msg-search]').fill('не существует');
   await student.getByText('Ничего не найдено.').waitFor();
   await student.locator('[data-msg-search]').fill('Английский');
