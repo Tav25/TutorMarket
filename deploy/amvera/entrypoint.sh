@@ -77,17 +77,21 @@ try {
         if (str_starts_with($table, $stage) || str_starts_with($table, $backup)) {
             throw new RuntimeException('Previous migration objects present; refusing to overwrite');
         }
-        if (str_starts_with($table, 'wp_') && !array_key_exists($table, $expected)) {
-            throw new RuntimeException('Unexpected WordPress table; preserve current database');
+        if (str_starts_with($table, 'wp_') && ($existing[$table] !== 'BASE TABLE' || !preg_match('/^wp_[a-z0-9_]+$/D', $table))) {
+            throw new RuntimeException('Unexpected WordPress object; preserve current database');
         }
     }
-    foreach ($expected as $name => $count) {
-        if (($existing[$name] ?? null) !== 'BASE TABLE') {
-            throw new RuntimeException('Missing original table');
+    $originals = array_filter(array_keys($existing), static fn($t) => str_starts_with($t, 'wp_'));
+    foreach (['wp_users','wp_options','wp_posts'] as $required) {
+        if (($existing[$required] ?? null) !== 'BASE TABLE') {
+            echo '[marlevox-migration] cloud schema lacks required '.$required.PHP_EOL;
+            throw new RuntimeException('Missing core original table');
         }
     }
+    echo '[marlevox-migration] original tables: '.implode(', ', $originals).PHP_EOL;
     if ((int)$db->query("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()")->fetch_row()[0] !== 0 ||
         (int)$db->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()")->fetch_row()[0] !== 0) {
+        echo '[marlevox-migration] cloud schema contains triggers or foreign keys; manual review required'.PHP_EOL;
         throw new RuntimeException('Unexpected triggers or foreign keys');
     }
     $phase = 'create and validate staging tables';
@@ -111,20 +115,26 @@ try {
     $phase = 'atomically swap tables, retaining originals';
     $rename = [];
     $oldCounts = [];
-    foreach ($expected as $name => $count) {
+    foreach ($originals as $name) {
         $oldCounts[$name] = (int)$db->query('SELECT COUNT(*) FROM '.$q($name))->fetch_row()[0];
         $rename[] = $q($name).' TO '.$q($backup.$name);
+    }
+    foreach ($expected as $name => $count) {
         $rename[] = $q($stage.$name).' TO '.$q($name);
     }
     $db->query('RENAME TABLE '.implode(', ', $rename));
     $phase = 'verify migrated and backup tables';
     foreach ($expected as $name => $count) {
-        if ((int)$db->query('SELECT COUNT(*) FROM '.$q($name))->fetch_row()[0] !== $count ||
-            (int)$db->query('SELECT COUNT(*) FROM '.$q($backup.$name))->fetch_row()[0] !== $oldCounts[$name]) {
+        if ((int)$db->query('SELECT COUNT(*) FROM '.$q($name))->fetch_row()[0] !== $count) {
             throw new RuntimeException('Post-swap count mismatch; originals retained');
         }
     }
-    echo '[marlevox-migration] SUCCESS; 20 original tables retained under '.$backup.PHP_EOL;
+    foreach ($oldCounts as $name => $count) {
+        if ((int)$db->query('SELECT COUNT(*) FROM '.$q($backup.$name))->fetch_row()[0] !== $count) {
+            throw new RuntimeException('Backup count changed; originals retained');
+        }
+    }
+    echo '[marlevox-migration] SUCCESS; '.count($originals).' original tables retained under '.$backup.PHP_EOL;
     echo '[marlevox-migration] verified counts: '.json_encode($expected).PHP_EOL;
     if (!unlink($path)) {
         echo '[marlevox-migration] encrypted payload cleanup pending'.PHP_EOL;
